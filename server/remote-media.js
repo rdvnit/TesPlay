@@ -13,7 +13,9 @@ import formats from "../shared/video-formats.json" with { type: "json" };
 
 export const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 export const MAX_PHONE_VIDEO_BYTES = 1024 * 1024 * 1024;
-const MAX_STORED_BYTES = 2 * MAX_PHONE_VIDEO_BYTES;
+const MAX_STORED_BYTES = 3 * MAX_PHONE_VIDEO_BYTES;
+// Room for one full-size video stays free when a single account has used its share.
+const MAX_ACCOUNT_BYTES = 2 * MAX_PHONE_VIDEO_BYTES;
 const VIDEO_EXTENSIONS = new Set([...formats.direct, ...formats.convert, ...formats.playlists]);
 const PLAYLIST_BYTES = 2 * 1024 * 1024;
 const LIFETIME = 12 * 3600_000;
@@ -97,9 +99,16 @@ export function registerRemoteMediaRoutes(
       throw httpError(409, record.error || (record.preparing ? "Wait for this video to finish preparing." : "Wait for the video upload to finish."));
     return record;
   }
-  const storedBytes = () => [...records.values()].reduce((total, record) => total + record.reservedBytes, 0);
+  function freeBytes(userId) {
+    let total = 0, own = 0;
+    for (const record of records.values()) {
+      total += record.reservedBytes;
+      if (record.userId === userId) own += record.reservedBytes;
+    }
+    return Math.min(MAX_STORED_BYTES - total, MAX_ACCOUNT_BYTES - own);
+  }
   function reserve(record, bytes) {
-    if (storedBytes() - record.reservedBytes + bytes > MAX_STORED_BYTES)
+    if (bytes - record.reservedBytes > freeBytes(record.userId))
       throw httpError(413, "Temporary video storage is full. Remove another video and try again.");
     record.reservedBytes = bytes;
   }
@@ -120,7 +129,7 @@ export function registerRemoteMediaRoutes(
     void (async () => {
       try {
         if (!record.filename) {
-          const maxInputBytes = Math.min(MAX_PHONE_VIDEO_BYTES, MAX_STORED_BYTES - storedBytes());
+          const maxInputBytes = Math.min(MAX_PHONE_VIDEO_BYTES, freeBytes(record.userId));
           if (maxInputBytes < 128 * 1024)
             throw httpError(413, "Temporary video storage is full. Remove another video and try again.");
           reserve(record, maxInputBytes);
@@ -149,10 +158,10 @@ export function registerRemoteMediaRoutes(
         }
         signal.throwIfAborted();
         record.phase = "Converting video for your browser…";
-        const maxBytes = Math.min(MAX_PHONE_VIDEO_BYTES, MAX_STORED_BYTES - storedBytes());
+        const maxBytes = Math.min(MAX_PHONE_VIDEO_BYTES, freeBytes(record.userId));
         reserve(record, record.size + maxBytes);
         record.conversionFilename = join(directory, `${record.id}-browser.mp4`);
-        const result = await convert({ input: record.filename, output: record.conversionFilename, maxBytes, signal });
+        const result = await convert({ input: record.filename, output: record.conversionFilename, maxBytes, signal, userId: record.userId });
         signal.throwIfAborted();
         if (!Number.isSafeInteger(result.size) || result.size < 1 || result.size > maxBytes)
           throw httpError(413, "The converted video exceeds temporary storage.");
@@ -185,9 +194,7 @@ export function registerRemoteMediaRoutes(
         409,
         "This remote has eight temporary videos. Remove one or reconnect your screen.",
       );
-    if (
-      storedBytes() + size > MAX_STORED_BYTES
-    )
+    if (size > freeBytes(room.userId))
       throw httpError(
         413,
         "Temporary video storage is full. Remove an uploaded video and try again.",
@@ -205,6 +212,7 @@ export function registerRemoteMediaRoutes(
       id,
       item,
       roomId: room.id,
+      userId: room.userId,
       hostSessionId: room.hostSessionId,
       creatorSessionId: req.session.id,
       size,

@@ -59,8 +59,8 @@ export function createChannelsDvr(app, { fetchData, cached, cacheKey, art, itemB
       ...(!movie && showId != null ? {seriesId:`show:${showId}`} : {}),
       seasonNumber:episodeNumber(x.season_number, undefined), episodeNumber:episodeNumber(x.episode_number, undefined),
       description:cleanText(x.summary), year:String(x.release_year || ''),
-      duration:Math.max(0, Number(x.duration) || 0), resumeSeconds:Math.max(0, Number(x.playback_time) || 0),
-      watched:!!(x.watched || x.completed), poster:art(req, c, x.image_url), backdrop:art(req, c, x.thumbnail_url),
+      duration:Math.max(0, Number(x.duration) || 0),
+      ...(c.shared ? {} : {resumeSeconds:Math.max(0, Number(x.playback_time) || 0), watched:!!(x.watched || x.completed)}), poster:art(req, c, x.image_url), backdrop:art(req, c, x.thumbnail_url),
       addedAt:mediaDate(x.created_at),
     });
   }
@@ -338,7 +338,7 @@ export function createChannelsDvr(app, { fetchData, cached, cacheKey, art, itemB
           ...(quality ? {channelsQuality:quality, channelsBoundary:sessionPath} : {}),
         }),
         type:'hls', provider:'channels', isLive:!!live, streamKind:'direct-file',
-        ...(recording ? {resumeSeconds} : {}),
+        ...(recording && !c.shared ? {resumeSeconds} : {}),
       };
     },
     async syncProgress(req, c, item, seconds, _duration, state) {

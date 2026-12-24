@@ -24,6 +24,7 @@ const listQuery = {
   'jellyfin:favorites': { includeItemTypes: 'Movie,Series,Episode', filters: 'IsFavorite', sortBy: 'SortName', sortOrder: 'Ascending' },
   search: { includeItemTypes: 'Movie,Series,Episode', sortBy: 'SortName', sortOrder: 'Ascending' },
 };
+const personal = new Set(['jellyfin:resume', 'jellyfin:favorites']);
 const audioTracks = streams => (Array.isArray(streams) ? streams : []).filter(s => s.Type === 'Audio' && !s.IsExternal && Number.isSafeInteger(s.Index)).map(s => ({
   id: `jellyfin-audio-${s.Index}`, label: cleanText(s.DisplayTitle || s.Language || s.Codec || 'Audio'), language: s.Language || undefined, codec: String(s.Codec || 'aac').toLowerCase(), selected: !!s.IsDefault,
 }));
@@ -114,8 +115,10 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
       description: cleanText(x.Overview), year: String(x.ProductionYear || ''),
       duration: Number(x.RunTimeTicks) / ticks || undefined,
       addedAt: mediaDate(x.DateCreated),
-      resumeSeconds: Math.max(0, Number(x.UserData?.PlaybackPositionTicks || 0) / ticks),
-      watched: x.Type === 'Series' ? Number(x.UserData?.UnplayedItemCount) === 0 : !!x.UserData?.Played,
+      ...(c.shared ? {} : {
+        resumeSeconds: Math.max(0, Number(x.UserData?.PlaybackPositionTicks || 0) / ticks),
+        watched: x.Type === 'Series' ? Number(x.UserData?.UnplayedItemCount) === 0 : !!x.UserData?.Played,
+      }),
       ...jellyfinFacts(x),
       ...(type !== 'episode' && /^\d{1,10}$/.test(String(x.ProviderIds?.Tmdb || '')) ? { tmdb: { id: String(x.ProviderIds.Tmdb) } } : {}),
       ...(type === 'episode' ? {
@@ -278,9 +281,10 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
       if (!parent) {
         if (kind === 'movie' || kind === 'series') return list(req, c, `jellyfin:${kind === 'movie' ? 'movies' : 'series'}`, query);
         if (query.q) return list(req, c, 'search', query);
-        return { items: folders.filter(([, , k]) => !k || permitted(req, c, { type: k }))
+        return { items: folders.filter(([folderId, , k]) => k ? permitted(req, c, { type: k }) : !(c.shared && personal.has(folderId)))
           .map(([folderId, title, k]) => itemBase(c, { id: folderId, title, type: 'folder', ...(k ? { contentKind: k } : {}) })), hasMore: false };
       }
+      if (c.shared && personal.has(parent)) throw providerError(`This ${NAME} list belongs to the owner of this server.`, 403);
       if (parent === 'jellyfin:collections') return collections(req, c, query);
       if (parent.startsWith('jellyfin:collection:')) return collection(req, c, parent.slice('jellyfin:collection:'.length), query);
       if (listQuery[parent] && parent !== 'search') return list(req, c, parent, query);
@@ -351,7 +355,7 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
       return {
         url: media.register(req, c, { url: url.toString(), headers, allowedPrivateHosts: c.privateHosts, kind: direct ? 'video' : 'hls' }),
         type: direct ? 'video' : 'hls', provider: flavor, subtitles, directPlay, audioTracks: tracks, selectedAudioTrackId,
-        resumeSeconds: Math.max(0, Number(x.UserData?.PlaybackPositionTicks || 0) / ticks),
+        ...(c.shared ? {} : { resumeSeconds: Math.max(0, Number(x.UserData?.PlaybackPositionTicks || 0) / ticks) }),
         ...(direct ? {} : { message: `${NAME} is converting this title for browser playback.` }),
       };
     },

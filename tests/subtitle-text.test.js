@@ -12,6 +12,20 @@ const encode = (text, encoding) => {
 };
 const turkish = srt('Şu ağaç çok güzel, değil mi? İyi ışıklar, öğretmenim.');
 
+test('a damaged subtitle is read about as fast as a normal one', () => {
+  const time = byte => { const start = performance.now(); subtitleText(Buffer.alloc(1024 * 1024, byte), 'pl'); return performance.now() - start; };
+  time(65);
+  const plain = time(65), damaged = time(0xe9);
+  assert.ok(damaged < Math.max(500, plain * 15), `${plain.toFixed(0)} ms became ${damaged.toFixed(0)} ms`);
+});
+
+test('letters that only look garbled are left alone', () => {
+  const as = (...bytes) => String.fromCharCode(...bytes);
+  for (const wrong of [as(0xe0, 0x80, 0x80), as(0xed, 0xa0, 0x80), as(0xf0, 0x80, 0x80, 0x80), as(0xf4, 0x90, 0x80, 0x80), as(0xc3, 0x28), as(0xe2, 0x82)])
+    assert.equal(repairGarbledText(`${wrong} ${wrong}`), `${wrong} ${wrong}`);
+  assert.equal(repairGarbledText(as(0xc3, 0xa9, 0xe2, 0x82, 0xac, 0xf0, 0x9f, 0x98, 0x80)), 'é€😀');
+});
+
 test('UTF-8 and UTF-16 subtitles stay as they are, with or without a byte order mark', () => {
   assert.equal(subtitleText(Buffer.from(turkish)), turkish);
   assert.equal(subtitleText(Buffer.from('\ufeff' + turkish)), turkish);

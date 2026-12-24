@@ -102,12 +102,16 @@ function garbledCharacter(text, index) {
   const lead = byteOf.get(text[index]);
   const length = lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
   if (!length || index + length > text.length) return null;
-  const bytes = Array.from(text.slice(index, index + length), char => byteOf.get(char));
-  if (bytes.includes(undefined)) return null;
-  try {
-    const char = strictUtf8.decode(Uint8Array.from(bytes));
-    return plausible(char) ? { char, length } : null;
-  } catch { return null; }
+  // Worked out by hand: a decoder that throws for every wrong character takes seconds on a damaged file.
+  let code = lead & (length === 2 ? 0x1f : length === 3 ? 0x0f : 0x07);
+  for (let i = 1; i < length; i++) {
+    const byte = byteOf.get(text[index + i]);
+    if (!(byte >= 0x80 && byte <= 0xbf)) return null;
+    code = code << 6 | byte & 0x3f;
+  }
+  if (length === 3 && code < 0x800 || length === 4 && (code < 0x10000 || code > 0x10ffff)) return null;
+  const char = String.fromCodePoint(code);
+  return plausible(char) ? { char, length } : null;
 }
 
 export function repairGarbledText(text) {

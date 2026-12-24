@@ -199,7 +199,7 @@ test('household grants use the real Jellyfin type, not the requested kind', asyn
   assert.equal((await f.request(`/playback?connectionId=${f.id}&itemId=${MOVIE}&kind=movie`, undefined, 'GET', token)).status, 200);
   assert.equal((await f.request(`/playback?connectionId=${f.id}&itemId=${EP1}&kind=movie`, undefined, 'GET', token)).status, 403);
   assert.equal((await f.request(`/catalog?connectionId=${f.id}&kind=series`, undefined, 'GET', token)).status, 403);
-  assert.deepEqual((await f.request(`/catalog?connectionId=${f.id}`, undefined, 'GET', token)).data.items.map(i => i.id), ['jellyfin:resume', 'jellyfin:movies', 'jellyfin:favorites', 'jellyfin:collections']);
+  assert.deepEqual((await f.request(`/catalog?connectionId=${f.id}`, undefined, 'GET', token)).data.items.map(i => i.id), ['jellyfin:movies', 'jellyfin:collections']);
 });
 
 test('collections open as folders of their films and series', async t => {

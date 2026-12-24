@@ -288,6 +288,26 @@ test("uploads enforce chunk and storage limits before reserving extra files", as
   );
 });
 
+test("one account's phone videos leave room for another account", async (t) => {
+  const f = await fixture(t), { phone, roomId } = await f.pair();
+  for (const name of ["one.mp4", "two.mp4"]) assert.equal((await upload(phone, roomId, name, MAX_PHONE_VIDEO_BYTES)).status, 200);
+  assert.equal((await upload(phone, roomId)).status, 413);
+  const password = "test member password long enough";
+  assert.ok((await f.screen.request("/api/accounts", { body: { name: "Member", username: "member", password, grants: [] } })).status < 300);
+  const member = f.browser();
+  assert.equal((await member.request("/api/auth/login", { body: { username: "member", password } })).status, 200);
+  const other = await f.pair(member);
+  assert.equal((await upload(other.phone, other.roomId, "theirs.mp4", MAX_PHONE_VIDEO_BYTES)).status, 200);
+  assert.equal((await upload(other.phone, other.roomId)).status, 413);
+});
+
+test("a screen that signed out can't be paired with the code it showed", async (t) => {
+  const f = await fixture(t);
+  const { code, token } = (await f.screen.request("/api/remote/pair", { body: {} })).data;
+  assert.equal((await f.screen.request("/api/auth/logout", { body: {} })).status, 200);
+  assert.equal((await f.browser().request("/api/auth/remote/redeem", { body: { code, token } })).status, 410);
+});
+
 test("pairing isolation, disabled remotes and screen disconnect prevent access to temporary sources", async (t) => {
   const f = await fixture(t),
     first = await f.pair();

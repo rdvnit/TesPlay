@@ -14,7 +14,7 @@ export function createVideoConverter({
   ffprobe = process.env.FFPROBE_PATH || "ffprobe",
   run = execute,
 } = {}) {
-  let active = 0;
+  const active = [];
   async function inspect(filename, signal) {
     const { stdout } = await run(ffprobe, [
       "-v", "error", ...inputOptions,
@@ -23,13 +23,14 @@ export function createVideoConverter({
     ], { signal, timeout: 15_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 });
     return JSON.parse(stdout);
   }
-  return async function convert({ input, output, maxBytes, signal }) {
+  return async function convert({ input, output, maxBytes, signal, userId }) {
     signal.throwIfAborted();
-    if (active >= 2)
+    // One account can prepare two videos, and a third place stays free for the others.
+    if (active.length >= 3 || active.filter((id) => id === userId).length >= 2)
       throw httpError(429, "Two videos are already being prepared. Try again shortly.");
     if (maxBytes < 128 * 1024)
       throw httpError(413, "Temporary video storage is full. Remove another video and try again.");
-    active++;
+    active.push(userId);
     try {
       const source = await inspect(input, signal);
       const duration = Number(source.format?.duration);
@@ -66,7 +67,7 @@ export function createVideoConverter({
         throw httpError(503, "Video conversion is unavailable. Install FFmpeg and FFprobe on the server.");
       throw httpError(422, "This video could not be converted. It may be damaged, protected or use an unsupported codec.");
     } finally {
-      active--;
+      active.splice(active.indexOf(userId), 1);
     }
   };
 }

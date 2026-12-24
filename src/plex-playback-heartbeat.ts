@@ -9,7 +9,7 @@ export function startPlexPlaybackHeartbeat(playback: Playback, signal: AbortSign
     if (pending || signal.aborted || !isActive()) return;
     pending = true;
     try {
-      await tesPlayFetch(`${playback.url}/heartbeat`, {method: 'POST', credentials: 'same-origin', signal});
+      await tesPlayFetch(`${playback.url}/heartbeat`, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: '{}', signal});
     } catch {
     } finally {pending = false;}
   };

@@ -10,7 +10,10 @@ This update closes security problems found in a review of 0.3.0. Update when you
 - Connecting a phone to a screen on a locked profile asks for the household code, unless you scan or type the code shown on that screen.
 - Kids profiles and age limits also apply when a title is played, saved, queued or sent from a phone. A source that gives no age rating can't play films and series on a kids profile.
 - A shared YouTube source gives others search, channels, public playlists and playback. They no longer see your subscriptions, playlists, suggestions or private and unlisted videos.
-- What others watch on a shared Plex source stays in TesPlay. It doesn't reach your Plex history, and they don't see your progress, watched marks or Watchlist.
+- What others watch on a shared Plex, Jellyfin, Emby, Silo or Channels DVR source stays in TesPlay. It doesn't reach your history or favorites there, and they don't see your progress, watched marks, Watchlist or favorites.
+- When Plex converts a video, people using your shared Plex source hear the audio track you have set there and can't change it. Plex would change it for you too. With "Direct Play only" on, every track stays available.
+- Phone videos may take 2 GB per account and 3 GB together, and one account can have two of them converted at a time. That leaves room for the others.
+- A damaged subtitle file no longer holds the server up for seconds.
 - Password sign-in stops for 15 minutes after 20 wrong tries for one name from one address, or 100 from one address. Behind a proxy or tunnel, set `TRUST_PROXY=1`; the start-up log warns when it looks forgotten.
 - Broken or oversized answers from a provider no longer stop the server or hold it up. A playlist with more than 15,000 parts is refused.
 - Servers whose DNS returns made-up addresses in 198.18.0.0/15, as some VPN tools do, can't reach their sources. Turn that DNS option off for TesPlay.

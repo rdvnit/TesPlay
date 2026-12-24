@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import {createMediaService} from '../server/media.js';
+import {csrfProtection} from '../server/security.js';
 
 const code = ts.transpileModule(readFileSync(new URL('../src/plex-playback-heartbeat.ts', import.meta.url), 'utf8'), {
   compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
@@ -111,4 +112,20 @@ test('Plex keepalive uses the registered transcode session and enforces media au
     http.request = original; provider.closeAllConnections(); viewer.closeAllConnections();
     await Promise.all([new Promise(resolve => provider.close(resolve)), new Promise(resolve => viewer.close(resolve))]);
   }
+});
+
+test('the server accepts the ping exactly as the app sends it',async t=>{
+  const app=express();
+  app.use(csrfProtection({production:true}),express.json());
+  app.post('/api/media/:token/heartbeat',(_req,res)=>res.json({ok:true}));
+  app.use((error,_req,res,_next)=>res.status(error.status||500).end());
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>server.close());
+  const exports={};let answer;
+  vm.runInNewContext(code,{exports,require:()=>({tesPlayFetch:(url,options)=>answer=fetch(`http://127.0.0.1:${server.address().port}${url}`,options)}),window:{setInterval:()=>1,clearInterval(){}}});
+  const controller=new AbortController();
+  exports.startPlexPlaybackHeartbeat({provider:'plex',type:'hls',url:'/api/media/m_fixture'},controller.signal,()=>true);
+  assert.equal((await answer).status,200);
+  controller.abort();
 });

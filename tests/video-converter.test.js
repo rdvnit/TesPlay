@@ -45,6 +45,22 @@ test("real legacy containers and phone codecs convert to complete, seekable H.26
   }
 });
 
+test("one account can't take every conversion place", async () => {
+  const stopped = [], run = () => new Promise((_, reject) => stopped.push(() => reject(new Error("stopped"))));
+  const convert = createVideoConverter({ run });
+  const start = (userId) => convert({ input: "in", output: "out", maxBytes: 1024 * 1024, signal: new AbortController().signal, userId });
+  const running = [start("a"), start("a")].map((job) => assert.rejects(job, { status: 422 }));
+  await assert.rejects(start("a"), { status: 429 });
+  running.push(assert.rejects(start("b"), { status: 422 }));
+  await assert.rejects(start("c"), { status: 429 });
+  stopped.forEach((stop) => stop());
+  await Promise.all(running);
+  running.length = stopped.length = 0;
+  running.push(assert.rejects(start("a"), { status: 422 }));
+  stopped.forEach((stop) => stop());
+  await Promise.all(running);
+});
+
 test("conversion refuses disguised playlists, damaged videos, undersized output budgets and absent tooling", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "tesplay-converter-errors-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

@@ -156,3 +156,65 @@ test("a shared Plex source neither records on the owner's account nor shows the 
   assert.ok(calls.every((x) => x.token === "member-plex"), "a member with their own Plex profile keeps syncing to it");
   assert.match(JSON.stringify((await f.member(paths[4])).data), /"resumeSeconds":45/);
 });
+
+test("on a shared Plex source that converts, a member can't change the owner's audio track", async (t) => {
+  const puts = [];
+  const track = (id, languageCode, selected) => ({ id, streamType: 2, codec: "aac", languageCode, displayTitle: languageCode, selected });
+  const film = { ratingKey: "11", type: "movie", title: "Film", librarySectionID: "6", duration: 120000, Media: [{ container: "mp4", videoCodec: "h264", audioCodec: "aac", Part: [{ id: "50", key: "/library/parts/50/file.mp4", Stream: [track("61", "eng", 0), track("62", "nld", 1)] }] }] };
+  const f = await fixture(t, async (input, options) => {
+    if (options.method === "PUT") puts.push(new URL(input).searchParams.get("audioStreamID"));
+    return JSON.stringify({ MediaContainer: { Metadata: [film] } });
+  });
+  const { c } = await f.share("plex", { url: "https://plex.example.test", token: "owner-token" }, ["movie"]);
+  const at = `connectionId=${c.id}&itemId=11&kind=movie`, choices = async (who) => (await who(`/playback/options?${at}`)).data.audio.map((a) => a.id);
+  assert.deepEqual(await choices(f.member), ["plex-audio-61", "plex-audio-62"], "the original file keeps every track");
+  for (const name of ["owner_name", "passenger"]) f.store.savePreferences(f.store.findUser(name).id, { plexDirectPlay: false });
+  assert.deepEqual(await choices(f.member), ["plex-audio-62"]);
+  assert.equal((await f.member(`/playback?${at}&audioTrackId=plex-audio-61`)).status, 400);
+  const own = await f.member(`/playback?${at}&audioTrackId=plex-audio-62`);
+  assert.equal(own.status, 200); assert.equal(own.data.selectedAudioTrackId, "plex-audio-62");
+  assert.deepEqual(puts, []);
+  assert.equal((await f.owner(`/playback?${at}&audioTrackId=plex-audio-61`)).status, 200);
+  assert.deepEqual(puts, ["61"]);
+});
+
+for (const type of ["jellyfin", "emby", "silo"]) test(`a shared ${type} source neither records on the owner's user nor shows their progress`, async (t) => {
+  const id = "a".repeat(32), user = "b".repeat(32), writes = [];
+  const film = { Id: id, Type: "Movie", Name: "Film", RunTimeTicks: 1_200_000_000, UserData: { PlaybackPositionTicks: 450_000_000, Played: true }, MediaSources: [{ Id: "c".repeat(32), Container: "mp4", MediaStreams: [{ Type: "Video", Codec: "h264", Index: 0, Height: 720, Width: 1280 }, { Type: "Audio", Codec: "aac", Index: 1 }] }] };
+  const f = await fixture(t, async (input, options) => {
+    const at = new URL(input).pathname;
+    if (at === "/Items") return { Items: [film], TotalRecordCount: 1 };
+    if (at.startsWith("/MediaSegments/")) return { Items: [] };
+    writes.push(at); return "";
+  });
+  const { c } = await f.share(type, { url: "https://media.example.test", accessToken: "owner-token", userId: user, deviceId: "d".repeat(32) }, ["movie"]);
+  const paths = [`/catalog?connectionId=${c.id}&parentId=jellyfin:movies`, `/playback/options?connectionId=${c.id}&itemId=${id}&kind=movie`, `/playback?connectionId=${c.id}&itemId=${id}&kind=movie`];
+  for (const path of paths) {
+    const [own, theirs] = [await f.owner(path), await f.member(path)];
+    assert.match(JSON.stringify(own.data), /"resumeSeconds":45/, path);
+    assert.equal(theirs.status, 200, path);
+    assert.doesNotMatch(JSON.stringify(theirs.data), /resumeSeconds|"watched"/, path);
+  }
+  const folders = async (who) => (await who(`/catalog?connectionId=${c.id}`)).data.items.map((i) => i.id);
+  assert.ok((await folders(f.owner)).includes("jellyfin:resume"));
+  assert.deepEqual(await folders(f.member), ["jellyfin:movies", "jellyfin:collections"]);
+  for (const list of ["resume", "favorites"]) assert.equal((await f.member(`/catalog?connectionId=${c.id}&parentId=jellyfin:${list}`)).status, 403);
+  const item = (await f.member(paths[0])).data.items[0];
+  writes.length = 0;
+  for (const state of ["playing", "stopped", "reset", "paused"]) assert.deepEqual((await f.member("/library/progress", { item, seconds: 55, duration: 120, state })).data, { ok: true });
+  assert.equal((await f.member("/library/favorites", { item })).data.favorites.length, 1);
+  assert.deepEqual(writes, [], "nothing reaches the server");
+  assert.deepEqual((await f.member("/library/state")).data.progress.map((p) => p.seconds), [55]);
+  assert.equal((await f.owner("/library/progress", { item, seconds: 60, duration: 120, state: "playing" })).status, 200);
+  assert.deepEqual(writes, ["/Sessions/Playing"]);
+});
+
+test("a shared Channels DVR source keeps the owner's place in a recording", async (t) => {
+  const calls = [];
+  const film = { id: "7", title: "Film", duration: 120, playback_time: 45, watched: true };
+  const f = await fixture(t, async (input, options) => { calls.push([options.method || "GET", new URL(input).pathname]); return new URL(input).pathname.startsWith("/api/v1/movies") ? [film] : film; });
+  const { c } = await f.share("channels", { url: "https://dvr.example.test" }, ["movie"]);
+  const item = { id: "movie:7", connectionId: c.id, type: "movie", title: "Film", source: "channels", providerType: "channels" };
+  assert.deepEqual((await f.member("/library/progress", { item, seconds: 55, duration: 120, state: "stopped" })).data, { ok: true });
+  assert.ok(!calls.some(([method]) => method === "PUT"));
+});

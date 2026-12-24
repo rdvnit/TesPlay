@@ -861,9 +861,10 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     const items = matchLibrary(wanted, indexed.flatMap((r) => r.status === "fulfilled" ? r.value : []));
     res.json({ id: list.id, title: list.title, items, checked: wanted.length, failed: indexed.filter((r) => r.status === "rejected").length });
   }));
+  // Members sign in to a shared source as its owner, so what they watch and save stays in TesPlay.
   ctx.syncProviderProgress = async (req, c, item, seconds, duration, state) =>
-    typed[c.type]?.syncProgress?.(req, c, item, seconds, duration, state);
-  ctx.syncProviderFavorite = async (req, c, item, on) => typed[c.type]?.favorite?.(req, c, item, on);
+    c.shared ? undefined : typed[c.type]?.syncProgress?.(req, c, item, seconds, duration, state);
+  ctx.syncProviderFavorite = async (req, c, item, on) => c.shared ? undefined : typed[c.type]?.favorite?.(req, c, item, on);
   registerYouTubeHome(app, { connection, route, art, preferences: (req) => ctx.accountPreferences ? ctx.accountPreferences(req) : {},
     service: createYouTubeHome({ saveConfig, getConnection: (req, id) => ctx.getConnection(req, id), request: dependencies.youtubeRequest, now: dependencies.now }) });
   const youtubeBrowser = registerYouTubeBrowser(app, { connection, request: youtubeRequest, route, art, cached, cacheKey, account: youtubeAccount,
@@ -1318,6 +1319,12 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
   const plexAudio = part => array(part?.Stream).filter(x => Number(x.streamType) === 2 && /^\d{1,20}$/.test(String(x.id))).map(x => ({
     id: `plex-audio-${numeric(x.id)}`, label: cleanText(x.displayTitle || x.language || x.codec || 'Audio'), language: x.languageCode, codec: x.codec || 'aac', selected: Number(x.selected) === 1,
   }));
+  // Plex keeps the track of a converted stream on the account, so a borrowed account offers only the one it already plays.
+  const plexAudioFixed = (req, c) => plexBorrowed(req, c) && !directPlayOnly(req);
+  const plexAudioChoices = (req, c, part) => {
+    const tracks = plexAudio(part);
+    return plexAudioFixed(req, c) ? [tracks.find(x => x.selected) || tracks[0]].filter(Boolean) : tracks;
+  };
   const plexSubtitles = part => array(part?.Stream).filter(x => Number(x.streamType) === 3 && /^\/library\/streams\//.test(x.key || '') && ['srt','webvtt','vtt'].includes(x.codec));
   const plexQualities = [{id:'auto',label:'Auto'}, {id:'original',label:'Original'}, {id:'1080p',label:'1080p · 8 Mbps'}, {id:'720p',label:'720p · 4 Mbps'}, {id:'480p',label:'480p · 2 Mbps'}];
   app.get('/api/playback/options', route(async (req,res) => {
@@ -1332,7 +1339,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     if (!meta) throw providerError('This Plex title is unavailable.',404);
     ensure(req,c,plexAccess(meta));
     const part = array(array(meta.Media)[0]?.Part)[0];
-    res.json({item:plexItem(req,c,meta,plexToken(req,c)),audio:plexAudio(part),subtitles:plexSubtitles(part).map(x => ({id:`plex-subtitle-${numeric(x.id)}`,label:cleanText(x.displayTitle || x.language || 'Subtitles'),language:x.languageCode})),qualities:meta.type === 'track' || directPlayOnly(req) ? [] : plexQualities,directPlay:directPlayOnly(req)});
+    res.json({item:plexItem(req,c,meta,plexToken(req,c)),audio:plexAudioChoices(req,c,part),subtitles:plexSubtitles(part).map(x => ({id:`plex-subtitle-${numeric(x.id)}`,label:cleanText(x.displayTitle || x.language || 'Subtitles'),language:x.languageCode})),qualities:meta.type === 'track' || directPlayOnly(req) ? [] : plexQualities,directPlay:directPlayOnly(req)});
   }));
 
   app.get('/api/details/file-info', route(async (req, res) => {
@@ -1539,13 +1546,13 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         const part = array(format?.Part)[0];
         if (!part?.key)
           throw providerError("Plex returned no playable media.", 404);
-        const audioTracks = plexAudio(part);
+        const audioTracks = plexAudioChoices(req, c, part);
         const audioTrackId = req.query.audioTrackId ? String(req.query.audioTrackId) : undefined;
         if (audioTrackId && !audioTracks.some(x => x.id === audioTrackId)) throw providerError('This audio track is unavailable.');
         const qualityId = String(req.query.qualityId || 'auto');
         if (!plexQualities.some(x => x.id === qualityId)) throw providerError('This quality is unavailable.');
         const directPlay = directPlayOnly(req);
-        if (audioTrackId && !directPlay) await plexRequest(c, `/library/parts/${numeric(part.id)}?${new URLSearchParams({audioStreamID:audioTrackId.slice(11),allParts:'0'})}`, token, {method:'PUT'});
+        if (audioTrackId && !directPlay && !plexAudioFixed(req, c)) await plexRequest(c, `/library/parts/${numeric(part.id)}?${new URLSearchParams({audioStreamID:audioTrackId.slice(11),allParts:'0'})}`, token, {method:'PUT'});
         const quality = {'1080p':['1920x1080',8000], '720p':['1280x720',4000], '480p':['854x480',2000]}[qualityId];
         const headers = plexHeaders(c, token);
         const compatible =
