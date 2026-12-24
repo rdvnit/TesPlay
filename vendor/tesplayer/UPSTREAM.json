@@ -23,7 +23,7 @@
     "packages/contracts/tsconfig.build.json": "bfd52eb9fd6700f41a0ac3e2e3a8c274558e97dab092d00c809e11eec41f4759",
     "packages/contracts/tsconfig.json": "f69a806a911732333a7df1e1be79255a0ff6a27298dadf959a5082590e8aa129",
     "packages/player/LICENSES.md": "de30bc125c5b98f68127b2e570c8fe370b8897ba93eefd3209cd77cc0c1164b7",
-    "packages/player/package.json": "8dc01baeae626ab86bcb3a56f5d0a0cb357a8b58cb8fac6316f59456a0c37ec5",
+    "packages/player/package.json": "beb07162aba5cb8b034dc031d669e25ffa1289a513af51260bd64d5f2a009f46",
     "packages/player/README.md": "66edfee58bb7d76bb2e22dc3fc73174d16b685f00fcf6536852a6fa85fb82359",
     "packages/player/src/ac3-wasm.d.ts": "260bcf8863a324982423bab0d6b1f0b60bc1c300a0f7fb732ec426ca98080935",
     "packages/player/src/audio-decode.ts": "f577b8db232e051b3bdd74b20505ef8eeca8bb765806ea0482c6e321cb7aa6d6",
