@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server/index.js';
 import { validateConnection } from '../server/connection-routes.js';
@@ -18,7 +19,7 @@ test('Channels maxQuality validates only the supported values, including partial
 });
 
 test('Channels maxQuality survives encrypted config round trips and edits without re-entering URL', async t => {
-  const dataDir = await mkdtemp(join(process.env.BH_AGENT_WORKSPACE || process.env.TMPDIR, 'channels-quality-'));
+  const dataDir = await mkdtemp(join(tmpdir(), 'channels-quality-'));
   const instance = await createApp({dataDir, setupToken:'synthetic-setup', registerProviders:false, quiet:true});
   const server = instance.app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
