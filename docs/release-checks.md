@@ -1,6 +1,6 @@
 # Release checks
 
-## Version 0.3.0 — 24 December 2026
+## Version 0.3.0 (24 December 2026)
 
 Checked on the release source before publishing:
 
@@ -11,7 +11,7 @@ Checked on the release source before publishing:
 
 No Tesla has been tested with this version yet, and Emby was only tested against a simulated server. Jellyfin and Silo were tested against real servers.
 
-## Version 0.2.0 — 4 November 2026
+## Version 0.2.0 (4 November 2026)
 
 The release source was exported into a fresh repository with one initial commit. It contains the maintained source, documentation, demo screenshots and required license notices. Runtime environment files, databases, credentials, recovery copies and private development records are excluded. Commit attribution uses the maintainer's public GitHub handle and noreply email address.
 

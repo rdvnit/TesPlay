@@ -152,7 +152,7 @@ export default function ConnectionEditor({ adding, editing, editConfig, configur
                     disabled={busy}
                     onClick={checkPlex}
                   >
-                    I’ve authorized — check connection
+                    I’ve authorized, check connection
                   </button>
                 </>
               ) : (
@@ -247,7 +247,7 @@ export default function ConnectionEditor({ adding, editing, editConfig, configur
                   }
                   placeholder={
                     configuredFields.includes(f.key) && !editConfig[f.key]
-                      ? "Saved — leave blank to keep"
+                      ? "Saved. Leave blank to keep"
                       : f.placeholder
                   }
                   autoComplete="off"

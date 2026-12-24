@@ -25,7 +25,7 @@
 
 ![TesPlay home with a large featured title and rows of demo films](docs/screenshots/home.webp)
 
-**New in 0.3.0:** a new interface, Jellyfin, Emby, Silo and Channels DVR, a full TV guide with catch-up, and server-side conversion. See the [changelog](CHANGELOG.md#030--2026-12-24).
+**New in 0.3.0:** a new interface, Jellyfin, Emby, Silo and Channels DVR, a full TV guide with catch-up, and server-side conversion. See the [changelog](CHANGELOG.md#030-2026-12-24).
 
 > **Try it out on your Tesla screen:** [set up your own instance](#quick-start), open its HTTPS address in your Tesla browser, and sign in with your phone. Use TesPlay only while safely parked, with the vehicle in Park.
 

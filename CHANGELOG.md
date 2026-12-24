@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 — 2026-12-24
+## 0.3.0 (2026-12-24)
 
 TesPlay has a new interface, five more sources, a full TV guide, server-side conversion and a rebuilt Settings screen. Read [Upgrading to 0.3.0](#upgrading-to-030) before you update an existing installation.
 
@@ -98,12 +98,12 @@ Much of the subtitle work is based on work by chocomint02.
 5. Press Refresh once on M3U playlists added before this version to pick up their catch-up details.
 6. HDR colour conversion needs an FFmpeg with the `zscale` and `tonemap` filters.
 
-## 0.2.2 — 2026-11-05
+## 0.2.2 (2026-11-05)
 
 - Watch History opens with the 20 most recent titles and shows 20 more at a time.
 - Docker Compose groups the services under `tesplay` and reuses the existing named data volume.
 
-## 0.2.0 — 2026-11-04
+## 0.2.0 (2026-11-04)
 
 Initial versioned source release of TesPlay, a self-hosted media hub for the Tesla browser.
 

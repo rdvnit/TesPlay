@@ -2,7 +2,7 @@
 
 ## TesPlay
 
-Required Notice: Copyright 2026 rdvnit. TesPlay — https://github.com/rdvnit/TesPlay
+Required Notice: Copyright 2026 rdvnit. TesPlay (https://github.com/rdvnit/TesPlay)
 
 The original TesPlay code and the owner-authored TesPlayer engine/contracts bundled here are available under the [PolyForm Noncommercial License 1.0.0](../LICENSE). Keep the [required credit notice](../NOTICE) with copies and modifications. The licenses below continue to govern third-party material.
 

@@ -30,7 +30,7 @@ export default function PhoneSetupDialog({ phoneLink, onRefresh, onClose, onErro
       <ol className="phone-setup-steps">
         <li>Sign in on your phone.</li>
         <li>Add or edit your provider connections and API keys.</li>
-        <li>Return here — your saved connections refresh automatically.</li>
+        <li>Return here. Your saved connections refresh automatically.</li>
       </ol>
       {isLocalOnlyUrl(phoneLink) && (
         <div className="qr-local-notice">
