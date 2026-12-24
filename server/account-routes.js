@@ -65,6 +65,17 @@ export function registerAccountRoutes(app, { store, requireOwner, qrAuth }) {
       qrAuth.revokeUser(req.params.id);
     res.json({ accounts: store.listAccounts() });
   });
+  app.get("/api/accounts/google-links", (req, res) =>
+    res.json({ links: store.googleLinks() }),
+  );
+  app.put("/api/accounts/:id/google-link", (req, res) => {
+    store.setGoogleLink(req.params.id, validateEmail(req.body?.email));
+    res.json({ links: store.googleLinks() });
+  });
+  app.delete("/api/accounts/:id/google-link", (req, res) => {
+    store.removeGoogleLink(req.params.id);
+    res.json({ links: store.googleLinks() });
+  });
   app.delete("/api/accounts/:id", (req, res) => {
     store.deleteMember(req.params.id);
     qrAuth.revokeUser(req.params.id);

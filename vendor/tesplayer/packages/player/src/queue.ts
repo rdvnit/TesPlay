@@ -29,6 +29,10 @@ export class BoundedAsyncQueue<T> {
     return this.values.length;
   }
 
+  peek(): T | null {
+    return this.values[0] ?? null;
+  }
+
   async push(value: T, signal: AbortSignal): Promise<void> {
     while (
       !this.ended &&

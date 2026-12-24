@@ -41,7 +41,7 @@ test('yt-dlp arguments isolate server config, avoid downloads and sanitize extra
     assert.ok(args.includes('--js-runtimes'));
     assert.ok(!args.includes('--dump-single-json'));
     const template = args[args.indexOf('--print') + 1];
-    assert.ok(template.includes('requested_formats.:.{url,vcodec,acodec,protocol,http_headers,has_drm}'));
+    assert.ok(template.includes('"formats":%(formats.:.{format_id,url,vcodec,acodec,protocol,http_headers,has_drm,'));
     assert.ok(!template.includes('fragments'));
     assert.deepEqual(args.slice(-2), ['--', `https://www.youtube.com/watch?v=${id}`]);
     assert.equal(options.timeout, 90000);

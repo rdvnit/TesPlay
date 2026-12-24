@@ -16,3 +16,17 @@ condition = "AND"
 paths = ['''^vendor/tesplayer/packages/contracts/src/features\.ts$''']
 regexTarget = "secret"
 regexes = ['''^vod-fmp4-encrypted-hls$''']
+
+[[allowlists]]
+description = "Dummy provider key used only by tests"
+condition = "AND"
+paths = ['''^tests/(?:discover|parental|title-artwork)\.test\.js$''']
+regexTarget = "secret"
+regexes = ['''^0123456789abcdef(?:0123456789abcdef|0123)$''']
+
+[[allowlists]]
+description = "Sample HLS initialization vector in the bundled engine's tests"
+condition = "AND"
+paths = ['''^vendor/tesplayer/packages/player/test/hls\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''(?i)\bIV\b''']

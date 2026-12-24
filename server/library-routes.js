@@ -1,11 +1,23 @@
 import { assertAllowed } from "./access.js";
 import { categoryLoaded } from './iptv-selection.js';
 import { cleanText, httpError, validateMediaItem } from "./security.js";
+import { emptyLiveLayout, validateLiveLayout } from "./live-layout.js";
+import { cleanName } from "./iptv-names.js";
+const IPTV = new Set(["xtream", "m3u"]);
+export function cleanStoredNames(item) {
+  if (!IPTV.has(item.providerType)) return item;
+  const kind = item.type === "live" ? "live" : item.type;
+  return {
+    ...item,
+    title: cleanName(item.title, kind).title,
+    ...(item.subtitle && item.type === "episode" ? { subtitle: cleanName(item.subtitle, "series").title } : {}),
+  };
+}
 export function createLibraryContext(store, { getProfileId, getConnection, validateTransientItem }) {
-  const stars = (req) =>
+  const stars = (req, read = store.connectionReader(req.user.id)) =>
     store.stars(getProfileId(req)).filter((s) => {
       try {
-        const c = store.visibleConnection(req.user.id, s.connectionId);
+        const c = read(s.connectionId);
         if (
           s.kind === "section" &&
           c.access?.sections &&
@@ -31,12 +43,13 @@ export function createLibraryContext(store, { getProfileId, getConnection, valid
       }
     });
   function visibleLibrary(req) {
-    const state = store.libraryState(getProfileId(req));
+    const state = store.libraryState(getProfileId(req)), read = store.connectionReader(req.user.id);
+    const visible = (i) => store.visibleItem(req.user.id, i, read);
     const normalize = (i) => {
       const c = i.connectionId
-        ? store.visibleConnection(req.user.id, i.connectionId)
+        ? read(i.connectionId)
         : null;
-      return {
+      return cleanStoredNames({
         ...i,
         ...(c
           ? {
@@ -44,20 +57,21 @@ export function createLibraryContext(store, { getProfileId, getConnection, valid
               source: c.type === "youtube" ? "YouTube" : i.source,
             }
           : {}),
-      };
+      });
     };
     return {
       ...state,
       favorites: state.favorites
-        .filter((i) => store.visibleItem(req.user.id, i))
+        .filter(visible)
         .map(normalize),
       progress: state.progress
-        .filter((p) => store.visibleItem(req.user.id, p.item))
+        .filter((p) => visible(p.item))
         .map((p) => ({ ...p, item: normalize(p.item) })),
-      stars: stars(req),
+      stars: stars(req, read),
+      liveLayout: store.profileSetting(getProfileId(req), "liveLayout") || emptyLiveLayout(),
       queue: store
         .queue(getProfileId(req))
-        .filter((i) => store.visibleItem(req.user.id, i))
+        .filter(visible)
         .map(normalize),
     };
   }
@@ -80,6 +94,20 @@ export function registerLibraryRoutes(
   { store, ctx, getProfileId, visibleLibrary, ownedItem },
 ) {
   app.get("/api/library/state", (req, res) => res.json(visibleLibrary(req)));
+  const RESTART_MS = 2 * 60_000, ABANDONED_MS = 30 * 60_000, REPORT_MS = 10_000, REPORT_GAP_MS = 30_000;
+  const lastReports = new Map();
+  function countChannelUse(req, item, state) {
+    if (item.type !== "live") return {};
+    const now = Date.now(), profileId = getProfileId(req);
+    const key = `${req.session.id}:${profileId}:${item.connectionId ?? ""}:${item.id}`, last = lastReports.get(key);
+    lastReports.delete(key);
+    lastReports.set(key, { at: now, state });
+    if (lastReports.size > 2000) lastReports.delete(lastReports.keys().next().value);
+    const gap = last ? now - last.at : Infinity;
+    const started = state === "playing" && (gap > ABANDONED_MS || (last.state === "stopped" && gap > RESTART_MS));
+    const watched = last?.state === "playing" ? gap > REPORT_GAP_MS ? REPORT_MS : gap : 0;
+    return started || watched ? { channelUse: store.recordChannelUse(profileId, item, { plays: started ? 1 : 0, seconds: watched / 1000 }, now) } : {};
+  }
   function verifyProfile(req) {
     if (
       req.body?.profileId !== undefined &&
@@ -90,13 +118,19 @@ export function registerLibraryRoutes(
         "The active profile changed. Try again in this profile.",
       );
   }
-  app.post("/api/library/favorites", (req, res) => {
+  app.post("/api/library/favorites", async (req, res) => {
     verifyProfile(req);
     const item = ownedItem(req);
     if (item.providerType === "remote-media") throw httpError(400, "Temporary videos stay in your phone remote until it disconnects.");
-    res.json({
-      favorites: store.toggleFavorite(getProfileId(req), item),
-    });
+    const favorites = store.toggleFavorite(getProfileId(req), item);
+    const c = item.connectionId && ctx.syncProviderFavorite ? ctx.getConnection(req, item.connectionId) : null;
+    const server = { jellyfin: "Jellyfin", emby: "Emby", silo: "Silo" }[c?.type];
+    if (server) {
+      const on = favorites.some((f) => f.connectionId === item.connectionId && f.type === item.type && f.id === item.id);
+      try { await ctx.syncProviderFavorite(req, c, item, on); }
+      catch { return res.json({ favorites, jellyfinSyncError: `Saved in TesPlay, but ${server} could not update its favorites.` }); }
+    }
+    res.json({ favorites });
   });
   app.post("/api/library/progress", async (req, res) => {
     if (
@@ -122,13 +156,32 @@ export function registerLibraryRoutes(
         400,
         "Playback progress must be a valid position and duration in seconds.",
       );
-    // Phone uploads and pasted links expire with their pairing, so do not save
-    // them as library history entries that can no longer be opened.
     if (item.providerType === "remote-media") return res.json({ ok: true });
-    store.saveProgress(getProfileId(req), item, seconds, duration);
+    store.saveProgress(getProfileId(req), item, req.body.state === 'reset' ? 0 : seconds, duration);
+    const used = countChannelUse(req, item, req.body.state);
+    let c;
+    if (item.connectionId) {
+      try {
+        c = ctx.getConnection(req, item.connectionId);
+      } catch {
+        return res.json({
+          ok: true, ...used,
+          connectionSyncError: 'Saved in TesPlay, but the source connection is unavailable. Check your connection in Settings and reopen the title.',
+        });
+      }
+    }
+    if (c && c.type !== 'plex') {
+      try {
+        await ctx.syncProviderProgress?.(req, c, item, seconds, duration, req.body.state);
+      } catch {
+        const name = { channels: 'Channels DVR', jellyfin: 'Jellyfin', emby: 'Emby', silo: 'Silo' }[c.type] || c.name;
+        return res.json({ ok: true, ...used, [`${c.type}SyncError`]: `Saved in TesPlay, but ${name} could not update. Check your ${name} connection.` });
+      }
+      return res.json({ ok: true, ...used });
+    }
     let plexSyncError;
     try {
-      await ctx.syncPlexProgress?.(
+      if (c) await ctx.syncPlexProgress?.(
         req,
         item,
         seconds,
@@ -139,7 +192,7 @@ export function registerLibraryRoutes(
       plexSyncError =
         "Saved in TesPlay, but Plex could not update. Check your Plex connection.";
     }
-    res.json({ ok: true, ...(plexSyncError ? { plexSyncError } : {}) });
+    res.json({ ok: true, ...used, ...(plexSyncError ? { plexSyncError } : {}) });
   });
   app.post("/api/library/stars", (req, res) => {
     verifyProfile(req);
@@ -166,6 +219,10 @@ export function registerLibraryRoutes(
         title,
       }),
     });
+  });
+  app.put("/api/library/live-layout", (req, res) => {
+    verifyProfile(req);
+    res.json({ liveLayout: store.setProfileSetting(getProfileId(req), "liveLayout", validateLiveLayout(req.body?.liveLayout)) });
   });
   app.post("/api/library/queue", (req, res) => {
     verifyProfile(req);

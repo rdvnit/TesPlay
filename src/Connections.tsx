@@ -14,6 +14,7 @@ import type { PlexPin, PlexServer, PlexProfile } from './plex-connection';
 import PhoneSetupDialog from './PhoneSetupDialog';
 import RemoveConnectionDialog from './RemoveConnectionDialog';
 import IptvCategoryDialog from './IptvCategoryDialog';
+import SourceList, { ServiceRows } from './settings/SourceRows';
 export default function Connections({
   connections,
   onRefresh,
@@ -23,6 +24,8 @@ export default function Connections({
   preview,
   onSignIn,
   embedded = false,
+  layout = 'page',
+  showServices = true,
 }: {
   connections: Connection[];
   onRefresh: () => Promise<void>;
@@ -32,7 +35,10 @@ export default function Connections({
   preview: boolean;
   onSignIn: () => void;
   embedded?: boolean;
+  layout?: 'page' | 'sheet';
+  showServices?: boolean;
 }) {
+  const sheet = layout === 'sheet';
   const [adding, setAdding] = useState<string | null>(initialType || null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -184,10 +190,9 @@ export default function Connections({
     });
   }
   return (
-    <section className="page-section">
-      {!embedded && <div className="page-heading">
+    <section className={sheet ? 'st-sources' : 'page-section'}>
+      {!embedded && !sheet && <div className="page-heading">
         <div>
-          <span className="eyebrow">ALL YOUR WORLDS, TOGETHER</span>
           <h1>Your connections</h1>
           <p>
             Your API keys and provider accounts, saved securely with your
@@ -196,7 +201,7 @@ export default function Connections({
         </div>
         <span className="count-pill">
           <Cable size={16} />
-          {connections.length} connected
+          {connections.filter(c => !c.builtIn).length} connected
         </span>
       </div>}
       {preview && (
@@ -207,7 +212,7 @@ export default function Connections({
           </button>
         </div>
       )}
-      {!preview && (
+      {!preview && !sheet && (
         <div className="phone-setup-notice">
           <div>
             <h3>Set it up on your phone</h3>
@@ -234,13 +239,17 @@ export default function Connections({
           {notice}
         </div>
       )}
-      {connections.some(c => ['xtream','m3u'].includes(c.type)) && <div className="iptv-bundle-notice"><span>All IPTV connections appear together in one library.</span><button className="button ghost small" onClick={() => beginAdd('xtream')}><Plus size={16}/>Add IPTV connection</button></div>}
-      <SavedConnections connections={connections} busy={busy} onBrowse={onBrowse} onEdit={editConnection} onCategories={setCategoryConnection}
+      {!sheet && connections.some(c => ['xtream','m3u'].includes(c.type)) && <div className="iptv-bundle-notice"><span>All IPTV connections appear together in one library.</span><button className="button ghost small" onClick={() => beginAdd('xtream')}><Plus size={16}/>Add IPTV connection</button></div>}
+      {sheet ? <SourceList connections={connections} busy={busy} onBrowse={onBrowse} onEdit={editConnection} onCategories={setCategoryConnection}
         onDelete={setDeleting} onPlexOptions={plexOptions} onTest={c => run(async () => {
           const result = await api<{ message: string }>(`/connections/${c.id}/test`, {});
           setNotice(result.message);
-        })}/>
-      <ConnectionServices preview={preview} onSignIn={onSignIn} onAdd={beginAdd} canUseLocal={capabilities.canUseLocal}/>
+        })}/> : <SavedConnections connections={connections} busy={busy} onBrowse={onBrowse} onEdit={editConnection} onCategories={setCategoryConnection}
+        onDelete={setDeleting} onPlexOptions={plexOptions} onTest={c => run(async () => {
+          const result = await api<{ message: string }>(`/connections/${c.id}/test`, {});
+          setNotice(result.message);
+        })}/>}
+      {sheet ? showServices && <ServiceRows onAdd={beginAdd} canUseLocal={capabilities.canUseLocal}/> : <ConnectionServices preview={preview} onSignIn={onSignIn} onAdd={beginAdd} canUseLocal={capabilities.canUseLocal}/>}
       {categoryConnection && <IptvCategoryDialog key={categoryConnection.id} connection={categoryConnection} onClose={() => setCategoryConnection(null)} onSaved={onRefresh}/>}
       {adding === "stremio" && <Suspense fallback={<Busy label="Opening Stremio…"/>}><StremioConnectionDialog connection={editing} preview={preview} onClose={close} onSignIn={onSignIn} onChanged={onRefresh}/></Suspense>}
       {adding && adding !== "stremio" && <ConnectionEditor key={`${editing?.id || 'new'}:${adding}`} adding={adding} editing={editing} editConfig={editConfig} configuredFields={configuredFields}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Brand } from "./components";
 import { isTeslaBrowser, isTeslaRearScreen } from "./rear-screen";
 import "./screen-check.css";
 
@@ -43,7 +44,7 @@ export default function ScreenCheck() {
 
   return <main className="screen-check">
     <section className="screen-check-card">
-      <p className="screen-check-brand">TesPlay.</p>
+      <Brand/>
       <h1>Screen check</h1>
       <p>Open this page on the Tesla rear screen. It sends only the browser identity and display sizes to TesPlay’s server log for troubleshooting.</p>
       <p className="screen-check-status" role="status">{status}</p>
@@ -51,13 +52,13 @@ export default function ScreenCheck() {
         <div><dt>Tesla browser recognised</dt><dd>{tesla ? "Yes" : "No"}</dd></div>
         <div><dt>Rear display match</dt><dd>{rear ? "Yes" : "No"}</dd></div>
         <div><dt>Reported screen (CSS pixels)</dt><dd>{report.width} × {report.height}</dd></div>
-        <div><dt>Pixel ratio</dt><dd>{report.pixelRatio}</dd></div>
+        <div><dt>Pixel ratio</dt><dd>{+report.pixelRatio.toFixed(2)}</dd></div>
         <div><dt>Scaled pixel estimate</dt><dd>{Math.round(report.width * report.pixelRatio)} × {Math.round(report.height * report.pixelRatio)}</dd></div>
         <div><dt>Page area (CSS pixels)</dt><dd>{report.viewportWidth} × {report.viewportHeight}</dd></div>
       </dl>
       <p>Accepted rear screen sizes: 1280 × 720 (measured browser report) or 1280 × 800 (panel specification), accounting for scaling. Browser zoom can affect these readings.</p>
       <details><summary>Browser identity</summary><p className="screen-check-agent">{report.userAgent}</p></details>
-      <a className="screen-check-return" href="/?rear-check=2">Return to TesPlay</a>
+      <a className="button primary" href="/?rear-check=2">Return to TesPlay</a>
     </section>
   </main>;
 }

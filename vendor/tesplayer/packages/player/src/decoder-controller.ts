@@ -27,7 +27,6 @@ export class DecoderControllerError extends Error {
   }
 }
 
-/** Native calls are void; adapters may return thenables that must be bounded. */
 export interface VideoDecoderLike {
   readonly decodeQueueSize: number;
   readonly state: CodecState;
@@ -58,7 +57,6 @@ export interface DecoderControllerMetrics {
   readonly droppedFrames: number;
   readonly closedFrames: number;
   readonly frameCloseErrors: number;
-  /** Observation only. This is never used for admission. */
   readonly decoderQueueSize: number | null;
   readonly terminalCode: DecoderControllerErrorCode | null;
 }
@@ -70,7 +68,6 @@ export interface BoundedVideoDecoderControllerOptions {
   readonly observe?: (metrics: Readonly<DecoderControllerMetrics>) => void;
   readonly signal?: AbortSignal;
   readonly maxAcceptedSubmissions: number;
-  /** Includes a frame currently entering the output callback. */
   readonly maxFrameHandles: number;
   readonly reconciliationTimeoutMs: number;
   readonly flushTimeoutMs: number;
@@ -191,14 +188,9 @@ function tryCloseMalformedDecoder(value: unknown): void {
   try {
     candidate.close.call(value);
   } catch {
-    // There is no usable controller instance; best-effort release is the only safe action.
   }
 }
 
-/**
- * Idempotent ownership handle around exactly one decoder callback allocation.
- * The controller never clones the underlying VideoFrame.
- */
 export class OwnedVideoFrame {
   private closed = false;
 
@@ -239,10 +231,6 @@ export class OwnedVideoFrame {
   }
 }
 
-/**
- * Bounds accepted decoder work independently of VideoDecoder.decodeQueueSize and
- * counts each callback frame before deciding whether it can be retained.
- */
 export class BoundedVideoDecoderController {
   private readonly decoder: VideoDecoderLike;
   private readonly onFrame: (frame: OwnedVideoFrame) => void;
@@ -592,8 +580,6 @@ export class BoundedVideoDecoderController {
         handle.close();
         return;
       }
-      // Equality is full: retaining this callback frame would consume the slot
-      // reserved for a future callback and allow the next callback to exceed the cap.
       if (this.metrics.liveFrameHandles >= this.maxFrameHandles) {
         this.metrics.droppedFrames++;
         handle.close();
@@ -787,7 +773,6 @@ export class BoundedVideoDecoderController {
       try {
         this.onTerminal(error);
       } catch {
-        // Terminal callbacks cannot regain authority or prevent exact resource release.
       }
     }
   }
@@ -798,7 +783,6 @@ export class BoundedVideoDecoderController {
     try {
       this.decoder.close();
     } catch {
-      // Continue terminal cleanup. close() has already consumed this ownership right.
     }
   }
 
@@ -820,7 +804,6 @@ export class BoundedVideoDecoderController {
     try {
       this.observeHook(this.makeSnapshot());
     } catch {
-      // Metrics observers are non-authoritative and cannot break resource ownership.
     }
   }
 }

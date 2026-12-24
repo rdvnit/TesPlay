@@ -2,7 +2,7 @@ import type { PlaybackOptions, PlaybackSettings, PlayerPreferences } from './typ
 
 export const defaultPlayerPreferences: PlayerPreferences = { audioLanguage: null, subtitleLanguage: null, subtitlesEnabled: false, qualityId: 'auto' };
 export const playbackLanguages = [['en', 'English'], ['nl', 'Dutch'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['pt', 'Portuguese'], ['tr', 'Turkish'], ['pl', 'Polish'], ['ar', 'Arabic']] as const;
-export const playbackQualities = [['auto', 'Auto / original'], ['1080p', '1080p'], ['720p', '720p'], ['480p', '480p']] as const;
+export const playbackQualities = [['auto', 'Auto'], ['original', 'Original'], ['1080p', '1080p'], ['720p', '720p'], ['480p', '480p']] as const;
 
 export function normalizeLanguage(value?: string | null) {
   const code = value?.toLowerCase().split('-')[0] || '';

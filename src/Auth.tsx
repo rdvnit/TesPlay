@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   ArrowRight,
@@ -17,6 +17,8 @@ import PlaybackDefaultsFields from './PlaybackDefaultsFields';
 import { defaultPlayerPreferences } from './player-preferences';
 import QrCode, { isLocalOnlyUrl } from "./QrCode";
 import "./auth.css";
+import GoogleSignIn from "./GoogleSignIn";
+import { isPhoneBrowser } from "./phone-device";
 export default function AuthScreen({
   auth,
   onAuth,
@@ -37,6 +39,16 @@ export default function AuthScreen({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [show, setShow] = useState(false);
+  const [google, setGoogle] = useState<boolean | null>(() => auth.setupRequired || manual || isPhoneBrowser(navigator.userAgent, (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile) ? false : null);
+  const [googleView, setGoogleView] = useState(true);
+  const googleUnavailable = useCallback(() => setGoogle(false), []);
+  const useCode = useCallback(() => setGoogleView(false), []);
+  useEffect(() => {
+    if (google !== null) return;
+    let dead = false;
+    api<{ enabled: boolean }>("/auth/google/device").then(r => { if (!dead) setGoogle(r.enabled); }).catch(() => { if (!dead) setGoogle(false); });
+    return () => { dead = true; };
+  }, [google]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -55,6 +67,8 @@ export default function AuthScreen({
       setBusy(false);
     }
   }
+  if (google === null) return <div className="boot"><Brand /><LoaderCircle className="spin" size={26} /></div>;
+  if (google && googleView && !manual) return <GoogleSignIn onAuth={onAuth} onUseCode={useCode} onUnavailable={googleUnavailable} />;
   return (
     <div
       className={`auth-screen ${manual ? "" : "auth-qr"} ${approvalPending || new URLSearchParams(location.search).get("phone") === "1" ? "auth-phone" : ""}`}
@@ -69,7 +83,6 @@ export default function AuthScreen({
           <h1>Your collection.<br />On the big screen.</h1>
           <p>Your films, shows and live channels, together in your Tesla. Sign in once and keep your libraries close.</p>
           <div className="auth-library-strip" aria-label="Supported libraries"><span>Plex</span><span>IPTV</span><span>YouTube</span><span>Drive</span><span>Stremio</span></div>
-          <div className="auth-caption"><span className="auth-caption-line" /><span>Pick a story. Press play.</span></div>
         </div>
         <div className="auth-card">
           <span className="small-caps">Your account</span>
@@ -180,6 +193,12 @@ export default function AuthScreen({
                   : "Use username and password"}
             </button>
           )}
+          {google && (
+            <button className="text-button qr-auth-mode auth-google-switch" onClick={() => { setManual(false); setGoogleView(true); setError(""); }}>
+              <Smartphone size={18} />
+              Sign in with Google instead
+            </button>
+          )}
           <div className="privacy-note">
             <LockKeyhole size={14} /> Your connected accounts stay private
           </div>
@@ -201,7 +220,6 @@ type QrChallenge = {
 };
 let qrInitialization: Promise<QrChallenge> | null = null;
 function initializeQr() {
-  // A quick switch between QR and password views must not race binding cookies.
   if (qrInitialization) return qrInitialization;
   const promise = api<QrChallenge>("/auth/qr/init", {});
   qrInitialization = promise;
@@ -232,7 +250,6 @@ function QrLogin({
     setChallenge(null);
     setError("");
     setExpired(false);
-    // Reuse initialization across React's development effect replay.
     if (!pending.current || pending.current.generation !== generation)
       pending.current = {
         generation,

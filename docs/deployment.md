@@ -26,9 +26,18 @@ Cloudflare Tunnel and Access are optional. Use your chosen HTTPS reverse proxy o
 | `REMOTE_ENABLED`          | Set `false` to disable phone pairing.                                                                                                                         |
 | `MEDIA_DIR`               | Compose-only host media directory; must exist. It is mounted read-only at `/media`.                                                                           |
 | `APP_HOST_PORT`           | Compose loopback port, default `4174`. Use a different port when a development server already occupies it. The app still listens on `4174` inside Docker. |
+| `GOOGLE_DEVICE_CLIENT_ID`, `GOOGLE_DEVICE_CLIENT_SECRET` | Optional Google "TVs and Limited Input devices" client for [Sign in with Google on the car screen](#sign-in-with-google-on-the-car-screen). Leave empty to hide that option. |
+| `TRANSCODE_DIR`           | Scratch directory for server repackaging and conversion. Compose sets `/transcode`, a 1 GiB tmpfs owned by the `node` user. Native default: the OS temporary directory. |
+| `TRANSCODE_SCRATCH_BYTES` | Scratch budget in bytes, default 1 GiB. Compose sets 768 MiB so FFmpeg stops before the tmpfs fills. The tmpfs uses container memory; lower both on small hosts. |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Optional Compose connector token, stored only in your private `.env`. Do not paste it into screenshots or issue reports.                                      |
 
-`YOUTUBE_ENABLED` defaults to `false` for native installs. The optional Compose `youtube` profile supplies the internal resolver; the default app image has no yt-dlp installed. See [resolver setup](../README.md#optional-youtube-resolver) for the commands and version pin. YouTube playback uses TesPlayer only and requires the resolver to be available.
+`YOUTUBE_ENABLED` defaults to `false` for native installs. The optional Compose `youtube` profile supplies the internal resolver; the default app image has no yt-dlp installed. See [resolver setup](../README.md#optional-youtube-resolver) for the commands and version pin. YouTube playback uses TesPlayer only and requires the resolver to be available. `YOUTUBE_MAX_HEIGHT` (480, 720 or 1080) sets the picture-size limit for every screen; leave it unset to use 720p, or 1080p on screens classed as newer.
+
+Hardware video encoding is used only when the container can see a GPU device. Docker Desktop on a Mac has none, so conversion uses libx264. On a Linux host with Intel or AMD graphics, add `devices: ["/dev/dri:/dev/dri"]` to the `app` service and give the `node` user access to the render group; the server then picks VAAPI or QSV when the policy's hardware acceleration is `auto`.
+
+The TMDB key for Discover, posters and title logos is entered by the owner in **Settings → Server**. A native install can set `TMDB_API_KEY` in `.env` instead, and that value wins. The supplied Compose file does not pass it to the container. The OpenSubtitles key and account are entered in **Settings → Server** only.
+
+Converting HDR colours for normal screens needs an FFmpeg built with the `zscale` and `tonemap` filters.
 
 No credentials are present in `.env.example`. Enter provider credentials through the protected app, not in frontend source files.
 
@@ -43,9 +52,19 @@ docker compose up -d --build app
 
 Use the same `--env-file` on both commands if your installation uses a custom environment file. If `COMPOSE_PROJECT_NAME` is set, update it to `tesplay` before starting the new containers. Include `--profile youtube` or `--profile tunnel` on `docker compose up` for each optional service you use and omit the `app` service argument to start them alongside it. Keep the same `DATA_VOLUME_NAME` if you configured one. Compose reuses the existing named volume, which defaults to `aperture-data`.
 
+## Upgrading to 0.3.0
+
+Back up first. Rebuild `app` and `youtube` together, because the new app sends options an older resolver rejects:
+
+```sh
+docker compose --profile youtube up -d --build
+```
+
+Leave out `--profile youtube` if you do not use YouTube playback, and add `--profile tunnel` if you use the tunnel. If your `.env` sets `YT_DLP_VERSION`, change it to `2026.12.12`. Then refresh M3U playlists once to pick up their catch-up details.
+
 ## Reconnect expired YouTube authorization
 
-If Google expires or revokes the saved authorization, subscriptions, playlists and the personal feed require another Google sign-in. TesPlay reports this as HTTP 409 with a reconnect message; it is not a resolver or server outage. Open **Connections**, find the existing YouTube connection, and choose **Reconnect Google**. Keep the existing connection so its starred channels, watch playlist and history continue to use the same ID. If the message instead identifies invalid OAuth client settings, correct the client ID and secret there before reconnecting.
+If Google expires or revokes the saved authorization, subscriptions, playlists and the personal feed require another Google sign-in. TesPlay reports this as HTTP 409 with a reconnect message; it is not a resolver or server outage. Open **Settings → Sources**, find the existing YouTube connection, and choose **Reconnect Google**. Keep the existing connection so its starred channels, watch playlist and history continue to use the same ID. If the message instead identifies invalid OAuth client settings, correct the client ID and secret there before reconnecting.
 
 Public video playback uses the separate optional resolver. A working resolver health check or a successful sample video resolution does not verify Google account authorization.
 
@@ -105,6 +124,42 @@ Choose the Plex Home profile separately from the TesPlay household profile. A pr
 
 For SMB, mount the share with the host operating system. Add its local mount point to TesPlay, or configure `MEDIA_DIR` so Docker exposes that folder at `/media`. The server must be able to list/read it, and the mount must survive host restarts. No SMB username/password is requested by the app. Missing mounts can look like empty libraries; check the OS mount before changing app credentials.
 
+## Sign in with Google on the car screen
+
+The screen can show a QR to `https://www.google.com/device` with the code filled in. You approve on your phone and the screen signs in to the TesPlay account linked to that Google address. The same approval gives TesPlay read access to that account's YouTube subscriptions and playlists, so no YouTube web client or redirect URI is needed.
+
+One-time setup in Google Cloud Console, in the project you use for TesPlay:
+
+1. Enable **YouTube Data API v3** (APIs & Services → Library).
+2. Configure the OAuth consent screen (Google Auth Platform → Branding and Audience). Add the scopes `openid`, `email`, `profile` and `https://www.googleapis.com/auth/youtube.readonly`.
+3. Create an OAuth client of type **TVs and Limited Input devices** (Clients → Create client). It has no redirect URIs.
+4. Put its ID and secret in your private `.env` as `GOOGLE_DEVICE_CLIENT_ID` and `GOOGLE_DEVICE_CLIENT_SECRET`, then restart TesPlay (`docker compose up -d`).
+5. Publish the app (Audience → **Publish app**, status *In production*). While it stays in *Testing*, only listed test users can sign in and Google expires refresh tokens after 7 days, which breaks the YouTube connection weekly. An unverified production app shows Google's "unverified app" warning to users; for a household that is expected, and YouTube read-only is a sensitive scope, so verification is only worth doing if you want the warning gone.
+
+Then link each person's Google address to their TesPlay account: **Settings → Accounts → Household**, choose the person, **Link Google** (owner only). Google addresses that are not linked are refused, and TesPlay never matches on the account's own email field. Removing a link stops future Google sign-ins for that account; existing sessions stay until they expire or are removed under **Settings → Accounts → Signed-in screens**.
+
+Each sign-in with the YouTube permission creates or updates one YouTube connection for that account, marked as coming from device sign-in. Existing API-key or web-OAuth YouTube connections are left alone. If Google revokes the grant, sign in with Google on the screen again to renew it.
+
+## Add sources from a phone with a setup code
+
+The owner's screen can show a QR to `PUBLIC_URL/connect?c=CODE`. The phone opening it needs no TesPlay login: it can add one Xtream, M3U (by URL), Plex, Jellyfin, Emby or Silo source, and the screen picks it up as soon as it is saved. Codes are 8 characters, expire after 10 minutes and work once. Codes from household members' screens cannot add sources.
+
+For Plex, the phone can sign in with a Plex PIN instead of typing a token. Plex sends the phone back to the setup page afterwards, so `PUBLIC_URL` must be reachable from the phone.
+
+If an access layer such as Cloudflare Access sits in front of TesPlay, the phone must pass it before it reaches `/connect` and `/api/connect/*`. Leave those paths behind the access policy unless you deliberately want code-only access.
+
+## Reset a forgotten password
+
+The owner resets household members' passwords in **Settings → Accounts → Household**. To reset any account's password from the server, the owner's included, run the reset script where TesPlay's data lives:
+
+```sh
+docker compose exec app node scripts/reset-password.mjs <username or email>
+```
+
+It prints a generated password once and signs that account out on every device. To choose the password yourself, pipe it in with `--stdin`, for example `printf '%s' 'new password' | docker compose exec -T app node scripts/reset-password.mjs <username> --stdin`. It needs at least 12 characters. On a native installation, run `node scripts/reset-password.mjs <username>` with `DATA_DIR` set to TesPlay's data folder.
+
+Signed-in accounts can also change their own password under **Settings → Accounts → Password**. The page opens on the phone, asks for the current one and signs out the account's other browsers.
+
 ## Backups and moving hosts
 
 Use `scripts/backup.mjs` rather than copying a live SQLite file alone: recent transactions may be in its WAL file. The helper uses SQLite `VACUUM INTO` and saves the matching encryption key. It does not copy media files, OS mount credentials, Cloudflare connector credentials or `.env`.
@@ -156,9 +211,9 @@ Use the browser's normal fullscreen controls while parked. Firmware determines h
 
 ## YouTube OAuth and phone QR setup
 
-YouTube supports a saved Data API key or an OAuth web client with the YouTube Data API enabled. Register `https://media.example.com/api/youtube/callback` alongside the separate Drive callback when using the same Google Cloud project. Save the client ID and secret in TesPlay account settings, select Google OAuth and authorize on your phone. Offline tokens are encrypted and refreshed server-side. Google may still require fresh consent after revocation, token expiry, client changes or OAuth testing-mode limits. See [Google’s YouTube OAuth guide](https://developers.google.com/youtube/v3/guides/auth/server-side-web-apps).
+YouTube supports a saved Data API key or an OAuth web client with the YouTube Data API enabled. Register `https://media.example.com/api/youtube/callback` alongside the separate Drive callback when using the same Google Cloud project. Save the client ID and secret on the YouTube source in **Settings → Sources**, select Google OAuth and authorize on your phone. Offline tokens are encrypted and refreshed server-side. Google may still require fresh consent after revocation, token expiry, client changes or OAuth testing-mode limits. See [Google’s YouTube OAuth guide](https://developers.google.com/youtube/v3/guides/auth/server-side-web-apps).
 
-Open YouTube from the main navigation for subscriptions, channel uploads, playlists, search and profile-specific watch history. Edit your existing YouTube connection and choose Google OAuth to unlock account subscriptions and private playlists; a Data API key can only browse public content. Both channel and subscription lists have pagination. The suggestions feed draws from subscriptions, includes only starred subscriptions and orders uploads newest first. Google's API does not expose account watch history or the YouTube Home feed; the history displayed here records watches inside TesPlay. See [subscriptions authorization](https://developers.google.com/youtube/v3/docs/subscriptions/list) and [YouTube API changes](https://developers.google.com/youtube/v3/revision_history).
+Open YouTube from the main navigation for subscriptions, channel uploads, playlists, search and profile-specific watch history. Edit your existing YouTube connection and choose Google OAuth to unlock account subscriptions and private playlists; a Data API key can only browse public content. Both channel and subscription lists have pagination. The suggestions feed draws from subscriptions, includes only starred subscriptions and orders uploads newest first. Google's API does not expose account watch history; the history displayed here records watches inside TesPlay. Your YouTube Home suggestions are available after a separate sign-in on the YouTube page. That sign-in is not an official Google integration and can stop working without notice. See [subscriptions authorization](https://developers.google.com/youtube/v3/docs/subscriptions/list) and [YouTube API changes](https://developers.google.com/youtube/v3/revision_history).
 
 QR login and setup must use the phone-reachable `PUBLIC_URL`. Localhost QR codes work only on the host computer; the UI explains this. Cloudflare Access and TesPlay login remain separate checks. Every login QR has a five-minute lifetime, explicit confirmation on an authenticated phone, and redemption restricted to the browser that created it. QR images are generated locally.
 
@@ -168,11 +223,11 @@ New accounts use a username (3–40 letters/numbers/dots/underscores/hyphens) an
 
 Scan the screen’s remote QR from any phone browser; no TesPlay username/password is required. The five-minute, single-use QR grants remote access to that screen and profile. The remote cannot manage accounts, connections, or other browser authorizations. A browser already signed into the same account can select an available screen directly without a QR; when exactly one screen is online it connects automatically. The screen’s profile is selected for the remote, and its assignment is remembered across page and server restarts. Use **Use as browser** on an account-authorized remote to return to ordinary browsing.
 
-Settings → **Authorized browsers** lists the account’s browsers in a compact table, with role, last activity, and a removal action. Removing the current browser signs it out. Removing a screen also revokes the guest remote sessions authorized through its QR codes. Separate account logins keep their account access, while the removed screen becomes unavailable. Existing full sign-in/setup QR codes still require explicit approval on an account-authorized browser. The existing outer Cloudflare Access policy remains in place.
+**Settings → Accounts → Signed-in screens** lists the account’s browsers with their last activity and a way to sign each one out. Removing the current browser signs it out. Removing a screen also revokes the guest remote sessions authorized through its QR codes. Separate account logins keep their account access, while the removed screen becomes unavailable. Existing full sign-in/setup QR codes still require explicit approval on an account-authorized browser. The existing outer Cloudflare Access policy remains in place.
 
- Tap Enable playback on the screen if this browser needs a sound gesture. On the phone, choose Browse content for this screen, then use any permitted library and select a video. The connected banner provides the controls and Disconnect actions. Each screen has its own room and playback instance.
+Tap Enable playback on the screen if this browser needs a sound gesture. On the phone, choose Browse content for this screen, then use any permitted library and select a video. The connected banner provides the controls and Disconnect actions. Each screen has its own room and playback instance.
 
-The application no longer opens device file pickers for subtitles or M3U imports. Paste VTT/SRT text in player settings, or paste M3U content in Connections (playlist URLs are also supported). A browser-managed local-file warning cannot be dismissed or its administrator policy changed by a website.
+The player can load an `.srt` or `.vtt` file, or search OpenSubtitles. Add M3U playlists by URL or by pasting their content under **Settings → Sources**. A browser-managed local-file warning cannot be dismissed or its administrator policy changed by a website.
 
 ## Normal Tesla browser visibility
 

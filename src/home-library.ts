@@ -1,6 +1,5 @@
 import type { Connection, MediaItem, Starred } from './types';
 export type HomeShelf = { id: string; title: string; connectionId: string; items: MediaItem[]; parent?: MediaItem; kind?: string; category?:string; channel?: {id:string;title:string} };
-/** Keep recent IPTV previews together while preserving each item's provider. */
 export function bundleIptvHomeShelves(shelves:HomeShelf[], connections:Connection[]):HomeShelf[] {
   const result:HomeShelf[] = [];
   const iptv = new Set(connections.filter(c=>['xtream','m3u'].includes(c.type)).map(c=>c.id));
@@ -14,11 +13,10 @@ export function bundleIptvHomeShelves(shelves:HomeShelf[], connections:Connectio
   return result;
 }
 export type HomeResult = { shelves: HomeShelf[]; issues: string[] };
-export type HomeCatalog = { items: MediaItem[]; catalogs?: {id:string;name:string;type:string}[]; partial?: boolean; nextOffset?: number | null; channelRows?: {id:string;title:string;items:MediaItem[]}[] };
+export type HomeCatalog = { items: MediaItem[]; catalogs?: {id:string;name:string;type:string;kind?:string}[]; partial?: boolean; nextOffset?: number | null; channelRows?: {id:string;title:string;items:MediaItem[]}[] };
 type Request = (path: string, signal: AbortSignal) => Promise<HomeCatalog>;
 const message = (e: unknown) => e instanceof Error ? e.message : 'The library could not load.';
 
-/** Small previews from every provider, without crawling an entire library. */
 export async function loadHomeConnection(c: Connection, request: Request, signal: AbortSignal, stars:Starred[] = [], force = false): Promise<HomeResult> {
   const shelves: HomeShelf[] = [], issues: string[] = [];
   const shelf = (id: string, title: string, items: MediaItem[], extra = {}) => shelves.push({ id: `${c.id}:${id}`, title, connectionId: c.id, items: items.slice(0, 12), ...extra });
@@ -31,7 +29,7 @@ export async function loadHomeConnection(c: Connection, request: Request, signal
     if (!c.configured) return { shelves, issues: ['Finish setting up this connection in Connections.'] };
     if (c.type === 'stremio') {
       const root = await request(`/stremio/${c.id}/catalogs`, signal);
-      const catalogs = (root.catalogs || []).filter(entry => !c.access || c.access.kinds.includes(entry.type)).slice(0, 8);
+      const catalogs = (root.catalogs || []).map(entry => ({ ...entry, type: entry.kind || entry.type })).filter(entry => !c.access || c.access.kinds.includes(entry.type)).slice(0, 8);
       collect(await Promise.allSettled(catalogs.map(entry => catalog(entry.type, '', entry.id))), catalogs.map(entry=>entry.name),
         (result,index)=>shelf(catalogs[index].id,catalogs[index].name,result.items,{kind:catalogs[index].type,category:catalogs[index].id}));
     } else if (c.type === 'youtube') {
@@ -53,13 +51,16 @@ export async function loadHomeConnection(c: Connection, request: Request, signal
       collect(await Promise.allSettled(kinds.map(k => catalog(k))), names, (r, index) => shelf(kinds[index], `${c.name} · ${names[index]}`, r.items, { kind: kinds[index] }));
       const categories=stars.filter(s=>s.connectionId===c.id && s.kind==='category' && s.id.startsWith('live:') && loaded(s.id) && (!c.access || c.access.kinds.includes('live')));
       collect(await Promise.allSettled(categories.map(s=>catalog('live','',s.id))),categories.map(s=>s.title),(r,index)=>shelf(categories[index].id,`${c.name} · Live TV · ${categories[index].title}`,r.items,{kind:'live',category:categories[index].id}));
-    } else if (['plex', 'local', 'drive'].includes(c.type)) {
+    } else if (c.type === 'channels') {
+      collect(await Promise.allSettled([catalog('all','channels:recent')]),['Recently recorded'],r=>shelf('recent',`${c.name} · Recently recorded`,r.items));
+    } else if (c.type === 'freetv') {
+      collect(await Promise.allSettled([catalog('live')]),[c.name],r=>shelf('live',c.name,r.items,{kind:'live'}));
+    } else if (['plex', 'local', 'drive', 'jellyfin', 'emby', 'silo'].includes(c.type)) {
       const root = await catalog(); signal.throwIfAborted();
       const folders = root.items.filter(item => item.type === 'folder').slice(0, c.type === 'plex' ? 6 : 3);
       const titles = root.items.filter(item => item.type !== 'folder');
       if (titles.length || !folders.length) shelf('root', c.name, titles);
       collect(await Promise.allSettled(folders.map(f => catalog(c.type==='plex' && f.contentKind==='series'?'episode':'all', f.id))), folders.map(f => f.title), (r, index) => shelf(folders[index].id, `${c.name} · ${folders[index].title}`, r.items, { parent: folders[index] }));
-      // Keep folders browsable if every child library failed, without substituting demos.
       if (!shelves.length && root.items.length) shelf('libraries', c.name, root.items);
     } else if (c.type === 'm3u') {
       const categories=stars.filter(s=>s.connectionId===c.id && s.kind==='category' && (!Array.isArray(c.loadedCategories)||c.loadedCategories.includes(s.id)));
@@ -73,7 +74,6 @@ export async function loadHomeConnection(c: Connection, request: Request, signal
   }
 }
 
-/** Alternate providers so the featured area is not dominated by one library. */
 export function homeFeatures(shelves: HomeShelf[]): MediaItem[] {
   const providers = new Map<string, MediaItem[]>();
   const seen = new Set<string>();
@@ -96,7 +96,6 @@ export function homeFeatures(shelves: HomeShelf[]): MediaItem[] {
   return featured;
 }
 
-/** Keep known shelves when a provider only returns a partial refresh. */
 export function mergeHomeResult(previous:HomeResult|undefined,next:HomeResult):HomeResult {
  if(!previous || !next.issues.length)return next;
  const shelves=new Map(previous.shelves.map(shelf=>[shelf.id,shelf]));
@@ -104,8 +103,6 @@ export function mergeHomeResult(previous:HomeResult|undefined,next:HomeResult):H
  return {...next,shelves:[...shelves.values()]};
 }
 
-// A reload reuses the browser's last successful Home preview. Provider catalogs
-// are cached on the server as well; this snapshot avoids a loading interstitial.
 export function readHomePreview(identity:string, c:Connection, stars:Starred[], storage:Pick<Storage,'getItem'>):HomeResult|undefined {
   try {
     const saved=JSON.parse(storage.getItem(`tesplay:home:v1:${identity}`)||'{}')[c.id];
@@ -120,17 +117,29 @@ export function writeHomePreview(identity:string,c:Connection,stars:Starred[],re
     const key=`tesplay:home:v1:${identity}`,saved=JSON.parse(storage.getItem(key)||'{}');
     saved[c.id]={fingerprint:homePreviewFingerprint(c,stars),result:{shelves:result.shelves,issues:[]}};
     const json=JSON.stringify(saved);if(json.length<2_000_000)storage.setItem(key,json);
-  } catch { /* Private browsing and full storage still use the server catalog. */ }
+  } catch {}
 }
 function homePreviewFingerprint(c:Connection,stars:Starred[]):string {
   return JSON.stringify([c,stars.filter(s=>s.connectionId===c.id).map(s=>[s.kind,s.id]).sort()]);
 }
 
+const savedPrefix='tesplay:home-saved:v1:';
+export function keepHomePreview(identity:string,storage:Storage):Pick<Storage,'getItem'|'setItem'> {
+  const key=(name:string)=>name.replace('tesplay:home:v1:',savedPrefix);
+  return {
+    getItem:name=>storage.getItem(key(name)),
+    setItem:(name,value)=>{clearSavedHomePreviews(storage,identity);if(value.length<1_000_000)storage.setItem(key(name),value);},
+  };
+}
+export function clearSavedHomePreviews(storage:Storage,except=''):void {
+  for(let i=storage.length-1;i>=0;i--){const key=storage.key(i);if(key?.startsWith(savedPrefix)&&key!==savedPrefix+except)storage.removeItem(key);}
+}
+
 export function invalidateHomePreview(connectionId:string):void {
   try {
-    for(let i=0;i<sessionStorage.length;i++){
-      const key=sessionStorage.key(i);if(!key?.startsWith('tesplay:home:v1:'))continue;
-      const saved=JSON.parse(sessionStorage.getItem(key)||'{}');delete saved[connectionId];sessionStorage.setItem(key,JSON.stringify(saved));
+    for(const storage of [sessionStorage,localStorage])for(let i=0;i<storage.length;i++){
+      const key=storage.key(i);if(!key?.startsWith('tesplay:home:v1:')&&!key?.startsWith(savedPrefix))continue;
+      const saved=JSON.parse(storage.getItem(key)||'{}');delete saved[connectionId];storage.setItem(key,JSON.stringify(saved));
     }
-  } catch { /* Optional browser snapshot. */ }
+  } catch {}
 }

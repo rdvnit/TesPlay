@@ -1,0 +1,13 @@
+.lib-tile { display: flex; flex-direction: column; min-width: 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.tp-list .tp-li svg.tp-chev { color: var(--sub); }
+.tp-li:disabled { opacity: 0.5; cursor: not-allowed; }
+.lib-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 32px 0; max-width: 520px; }
+.lib-empty h2 { font: var(--t-title2); }
+.lib-empty p { color: var(--sub); line-height: 1.5; }
+.lib-empty .tp-btn { margin-top: 6px; }
+.lib-count { color: var(--sub); font-size: 13px; font-weight: 600; }
+.lib-pagehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-top: 24px; }
+.tp .lib-pagehead h1 { font: var(--t-title2); }
+.lib-more { display: flex; justify-content: center; }
+.lib-busy .busy { justify-content: flex-start; color: var(--sub); }
+.lib-thumbtitle { position: absolute; inset: auto 10px 8px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

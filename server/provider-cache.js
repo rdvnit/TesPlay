@@ -5,22 +5,37 @@ export function createProviderCache(
   { now = Date.now } = {},
 ) {
   const cache = new Map();
+  const flights = new Map();
   function remember(key, record) {
+    cache.delete(key);
     if (cache.size > 300) cache.delete(cache.keys().next().value);
     cache.set(key, record);
   }
   async function cached(key, get, seconds = 60) {
     if (cache.get(key)?.expires > now()) return cache.get(key).value;
-    const value = await get();
-    remember(key, { value, expires: now() + seconds * 1000 });
-    return value;
+    if (flights.has(key)) return flights.get(key);
+    const flight = (async () => {
+      const value = await get();
+      remember(key, { value, expires: now() + seconds * 1000 });
+      return value;
+    })();
+    flights.set(key, flight);
+    try {
+      return await flight;
+    } finally {
+      flights.delete(key);
+    }
   }
-  const cacheKey = (c) =>
-    `${c.id}:${createHash("sha256").update(JSON.stringify(c.config)).digest("hex")}`;
+  const configHashes = new WeakMap();
+  const cacheKey = (c) => {
+    let hash = configHashes.get(c.config);
+    if (!hash) {
+      hash = createHash("sha256").update(JSON.stringify(c.config)).digest("hex");
+      if (Object.isFrozen(c.config)) configHashes.set(c.config, hash);
+    }
+    return `${c.id}:${hash}`;
+  };
   const catalogFlights = new Map();
-  // Catalogs remain usable until the user explicitly refreshes or changes the
-  // connection. Persist raw data; access filtering and image authorization still
-  // run for each request, so cached catalogs cannot bypass household grants.
   async function catalogCached(c, resource, get, force = false) {
     const fingerprint = cacheKey(c),
       key = `${fingerprint}:${resource}`;

@@ -18,7 +18,7 @@ function fixture({audio = true, running = false} = {}) {
   player.operation.pipeline = {videoTrack: {}, audioTrack: audio ? {} : null, timelineOrigin: 0};
   Object.assign(player.state, {phase: 'ready', positionSeconds: 12, durationSeconds: 120, seekableStartSeconds: 0, seekableEndSeconds: 120});
   const started = [];
-  for (const kind of ['Video', 'Audio']) player[`run${kind}`] = (_track, _origin, _start, operation) => {
+  for (const kind of ['Video', 'Audio']) player[`run${kind}`] = (_track, _start, operation) => {
     started.push(kind);
     return new Promise(resolve => operation.controller.signal.addEventListener('abort', resolve, {once: true}));
   };

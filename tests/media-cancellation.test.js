@@ -50,7 +50,6 @@ test('provider requests close when the viewer leaves before headers or during a 
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const original=http.request;
-  // Keep DNS/address validation intact; route the transport to this owned server.
   http.request=(_url,options,callback)=>original(new URL(`http://127.0.0.1:${server.address().port}${_url.pathname}`),{...options,agent:false,lookup:undefined},callback);
   try {
     const beforeHeaders=new AbortController();
@@ -155,4 +154,21 @@ test('an expired Xtream segment token renews the exact sequence through its owne
     const response=await fetch(`http://127.0.0.1:${viewer.address().port}${segment}`);assert.equal(response.status,200);assert.equal(await response.text(),'exact original sequence');
     assert.equal(entries,2);assert.equal(denied,1);assert.deepEqual(credentials,[undefined,undefined,undefined]);
   } finally {http.request=original;provider.closeAllConnections();viewer.closeAllConnections();await Promise.all([new Promise(resolve=>provider.close(resolve)),new Promise(resolve=>viewer.close(resolve))]);}
+});
+
+test('HLS WebVTT segments labelled binary/octet-stream pass the proxy; HTML still does not', async () => {
+  const {default:express}=await import('express');const {createMediaService}=await import('../server/media.js');
+  const provider=http.createServer((req,res)=>{
+    if(req.url==='/sub.webvtt'){res.writeHead(200,{'Content-Type':'binary/octet-stream'});res.end('WEBVTT\n\n00:00.000 --> 00:01.000\nBip!\n');}
+    else {res.writeHead(200,{'Content-Type':'text/html'});res.end('<html></html>');}
+  });
+  await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));const original=http.request;
+  http.request=(_url,options,callback)=>original(new URL(`http://127.0.0.1:${provider.address().port}${_url.pathname}`),{...options,agent:false,lookup:undefined},callback);
+  const service=createMediaService({getProfileId:()=> 'profile',getConnection:()=>null}),app=express();app.use((req,_res,next)=>{req.user={id:'viewer'};next();});app.get('/api/media/:token',service.handler);app.use((e,_req,res,_next)=>res.status(e.status||500).end());
+  const viewer=app.listen(0,'127.0.0.1');await new Promise(resolve=>viewer.once('listening',resolve));const base=`http://127.0.0.1:${viewer.address().port}`,req={user:{id:'viewer'}};
+  try{
+    const sub=await fetch(base+service.register(req,null,{url:'http://203.0.113.15/sub.webvtt',kind:'video',hlsChild:true}));
+    assert.equal(sub.status,200);assert.match(await sub.text(),/Bip!/);
+    assert.equal((await fetch(base+service.register(req,null,{url:'http://203.0.113.15/page.html',kind:'video',hlsChild:true}))).status,502);
+  }finally{http.request=original;provider.closeAllConnections();viewer.closeAllConnections();await Promise.all([new Promise(resolve=>provider.close(resolve)),new Promise(resolve=>viewer.close(resolve))]);}
 });

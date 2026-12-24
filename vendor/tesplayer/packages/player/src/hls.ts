@@ -63,9 +63,7 @@ export interface HlsPlaylistBudgetState {
   resources: number;
   segments: number;
   readonly keyUris: Set<string>;
-  /** Active snapshots keyed by a stable caller-owned playlist identity. */
   playlistSnapshots?: Map<string, HlsPlaylistBudgetSnapshot>;
-  /** Monotonic successful/failed validation work charged before parsing. */
   validationAttempts?: number;
   validatedBytes?: number;
 }
@@ -79,9 +77,7 @@ export interface HlsValidationLimits {
   readonly maxValidationAttempts?: number;
   readonly maxTotalPlaylistBytes?: number;
   readonly state?: HlsPlaylistBudgetState;
-  /** Stable across live refreshes; do not derive this from changing manifest text. */
   readonly playlistIdentity?: string;
-  /** Active identities no longer referenced by the caller's current graph. */
   readonly retirePlaylistIdentities?: readonly string[];
 }
 
@@ -100,9 +96,7 @@ export interface HlsPlaylistSummary {
   readonly resources: readonly HlsResourceReference[];
   readonly segments: readonly HlsSegmentMetadata[];
   readonly keyUris: readonly string[];
-  /** Aggregate: at least one declaration/segment in this playlist uses AES-128. */
   readonly protection: 'clear' | 'aes-128';
-  /** Key state that applies after the final media-playlist declaration. */
   readonly activeProtection: HlsEncryptionState | null;
   readonly support: {
     readonly playlistResources: number;
@@ -364,8 +358,6 @@ export function validateHlsPlaylist(
       validatedBytes > (limits.maxTotalPlaylistBytes ?? Number.MAX_SAFE_INTEGER)
     )
       invalid('HLS validation byte limit exceeded');
-    // Attempt work is monotonic. Active snapshots below are committed only after
-    // the complete playlist has parsed and all active limits have passed.
     state.validationAttempts = validationAttempts;
     state.validatedBytes = validatedBytes;
   }

@@ -1,5 +1,5 @@
 import express from "express";
-import {retainUiAssets} from "./ui-assets.js";
+import {compressJson,retainUiAssets,serveUiAssets} from "./ui-assets.js";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -17,7 +17,12 @@ import { registerProfileRoutes } from "./profile-routes.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { registerRemoteRoutes } from "./remote.js";
 import { createMediaService } from "./media.js";
+import { titleArtwork } from "./title-artwork.js";
+import { createTranscoder } from "./transcoder.js";
+import { createProcessing } from "./processing.js";
 import { registerQrAuthRoutes } from "./qr-auth.js";
+import { registerGoogleDeviceRoutes } from "./google-device.js";
+import { registerPhoneSetupRoutes } from "./phone-setup.js";
 import { registerScreenCheckRoutes } from "./screen-check.js";
 import {
   SESSION_COOKIE,
@@ -26,6 +31,7 @@ import {
   httpError,
   randomToken,
 } from "./security.js";
+const APP_VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -114,15 +120,17 @@ export async function createApp(options = {}) {
     res.set("Cache-Control", "no-store");
     next();
   });
+  app.use(["/api/catalog", "/api/library", "/api/connections", "/api/plex", "/api/channels", "/api/youtube", "/api/episodes", "/api/epg", "/api/discover"], compressJson);
   app.use("/api", (req, res, next) => {
     const authenticated = store.getSession(req.cookies[SESSION_COOKIE]);
     req.user = authenticated?.user ?? null;
     req.session = authenticated?.session ?? null;
     if (req.session) store.touchBrowser(req.session.id,req.headers["user-agent"]);
+    if (req.session && store.renewSession(req.session))
+      res.cookie(SESSION_COOKIE, req.cookies[SESSION_COOKIE], cookieOptions(req, publicUrl));
     next();
   });
   app.use("/api", csrfProtection({ publicUrl, production }));
-  // Large playlist uploads are parsed only after authentication; ordinary APIs keep a small body limit.
   const connectionWriteLimit = rateLimit({
     windowMs: 60_000,
     limit: 20,
@@ -152,15 +160,27 @@ export async function createApp(options = {}) {
     getProfileId,
     libraryState: (req) => visibleLibrary(req),
     stars: library.stars,
+    playerPreferences: (req) => store.playerPreferences(req.user.id, getProfileId(req)),
+    accountPreferences: (req) => store.preferences(req.user.id),
     assertAccess(req,c,value) { if (!categoryLoaded(c,value)) throw httpError(403,'This category is not loaded. Enable it in IPTV settings.'); assertAllowed(c.access,value); req.mediaAccess=value; },
     canAccess(req,c,value) { try { if (!categoryLoaded(c,value)) return false; assertAllowed(c.access,value); return true; } catch { return false; } },
     readProviderCatalog: (...args) => store.readProviderCatalog(...args),
     writeProviderCatalog: (...args) => store.writeProviderCatalog(...args),
     sealMedia: (value) => store.sealMedia(value),
     openMedia: (token) => store.openMedia(token),
+    freeTvEnabled: () => store.freeTvEnabled(),
+    setFreeTvEnabled: (enabled) => store.setFreeTvEnabled(enabled),
+    tmdbKey: () => store.secretSetting("tmdb") || "",
+    setTmdbKey: (value) => store.setSecretSetting("tmdb", value || null),
+    openSubtitles: () => store.secretSetting("opensubtitles"),
+    setOpenSubtitles: (value) => store.setSecretSetting("opensubtitles", value),
+    dataDir: options.dataDir ?? process.env.DATA_DIR ?? resolve(rootDir, "data"),
   };
   ctx.authorizeRemoteMedia = (req, resource) => remote.authorizeMedia(req, resource);
-  ctx.media = createMediaService(ctx);
+  ctx.media = createMediaService(ctx, options.providerDependencies);
+  ctx.transcoder = options.transcoder ?? createTranscoder();
+  const processing = createProcessing({ db: store.db, media: ctx.media, transcoder: ctx.transcoder });
+  ctx.media.playback = processing.playback;
   app.get("/api/health", (req, res) => res.json({ ok: true }));
   registerScreenCheckRoutes(app, { onReport: options.onScreenCheck });
   await registerAuthRoutes(app, { store, setupToken, authStatus, startSession });
@@ -172,6 +192,14 @@ export async function createApp(options = {}) {
     authStatus,
     store,
   });
+  const googleDevice = registerGoogleDeviceRoutes(app, {
+    store, publicUrl, startSession, authStatus,
+    clientId: options.googleDevice?.clientId ?? process.env.GOOGLE_DEVICE_CLIENT_ID?.trim(),
+    clientSecret: options.googleDevice?.clientSecret ?? process.env.GOOGLE_DEVICE_CLIENT_SECRET?.trim(),
+    request: options.googleDevice?.request,
+    now: options.googleDevice?.now,
+  });
+  const setupCodes = registerPhoneSetupRoutes(app, { store, ctx, publicUrl, requireAuth, now: options.setupCodeClock });
   remote = registerRemoteRoutes(app, { enabled: remoteEnabled, store, getProfileId, validateRemoteItem: ownedItem, requireAuth, authStatus,
     media: ctx.media, dataDir: options.dataDir ?? process.env.DATA_DIR ?? resolve(rootDir, "data"),
     mediaDependencies: options.remoteMediaDependencies,
@@ -191,24 +219,26 @@ export async function createApp(options = {}) {
   app.use("/api", requireAuth);
   app.use('/api',(req,_res,next)=>{
     if (req.session.scope !== 'remote') return next();
-    const allowedGet = req.method === 'GET' && (['/connections','/catalog','/episodes','/playback/options','/library/state','/settings','/player/preferences'].includes(req.path) || /^\/media\//.test(req.path) || /^\/plex\/[^/]+\/(sections|hubs|list|continuity)$/.test(req.path) || /^\/stremio\/[^/]+\/catalogs$/.test(req.path) || /^\/youtube\/[^/]+\/(feed|subscriptions|playlists|search|channel\/[^/]+\/videos|playlist\/[^/]+\/videos)$/.test(req.path));
+    const allowedGet = req.method === 'GET' && (['/connections','/catalog','/episodes','/playback/options','/library/state','/settings','/player/preferences'].includes(req.path) || /^\/media\//.test(req.path) || /^\/plex\/[^/]+\/(sections|hubs|list|continuity)$/.test(req.path) || /^\/channels\/[^/]+\/(guide|now|airing)$/.test(req.path) || /^\/stremio\/[^/]+\/catalogs$/.test(req.path) || /^\/youtube\/[^/]+\/(feed|latest|subscriptions|playlists|search|channel\/[^/]+\/videos|playlist\/[^/]+\/videos)$/.test(req.path));
     const allowedPost = req.method === 'POST' && ['/auth/logout','/library/favorites','/library/stars','/library/queue'].includes(req.path);
     return allowedGet || allowedPost ? next() : next(httpError(403,'This browser is authorized as a remote only.'));
   });
   app.get(["/api/media/:token", "/api/v1/media/:token"], ctx.media.handler);
   app.post('/api/media/:token/heartbeat', ctx.media.heartbeatHandler);
   app.delete(["/api/media/:token", "/api/v1/media/:token"], ctx.media.releaseHandler);
-  // Registrars share the gates above; keep authentication and remote scope
-  // checks ahead of every account, profile, library and connection route.
-  registerSessionRoutes(app, { store, remote, publicUrl });
+  app.use("/api", (req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = (body) => json(titleArtwork(body, !!ctx.titleArtwork?.configured()));
+    next();
+  });
+  registerSessionRoutes(app, { store, remote, publicUrl, qrAuth });
   registerProfileRoutes(app, { store, getProfileId, authStatus });
   const requireConnectionManager=(req,res,next)=>req.session.scope!=='remote' && req.user.canManageConnections?next():next(httpError(403,'This account cannot manage connections.'));
   ctx.requireConnectionManager = requireConnectionManager;
   registerConnectionRoutes(app, { store, ctx, requireOwner:requireConnectionManager });
   registerLibraryRoutes(app, { store, ctx, getProfileId, visibleLibrary, ownedItem });
   registerAccountRoutes(app, { store, requireOwner, qrAuth });
-  // Provider authorization/settings belong to each connection's owner. Token refreshes inside
-  // authenticated browsing still update the original encrypted connector.
+  processing.registerRoutes(app, { requireOwner });
   app.use('/api/plex',(req,res,next)=>{
     const pathname=req.originalUrl.split('?')[0];
     if(req.method!=='GET' || !/\/(sections|hubs|list|watchlist|continuity)$/.test(pathname)) return requireConnectionManager(req,res,next);
@@ -228,7 +258,7 @@ export async function createApp(options = {}) {
   function settings(req) {
     return {
       serverName: process.env.SERVER_NAME || "TesPlay",
-      version: "0.1.0",
+      version: APP_VERSION,
       publicUrl,
       remoteEnabled,
       preferences: store.preferences(req.user.id),
@@ -267,15 +297,15 @@ export async function createApp(options = {}) {
       res.type("html").send(production ? shell.replace(/<script\b/g, `<script nonce="${res.locals.cspNonce}"`) : shell);
     };
     app.get(["/", "/index.html"], serveShell);
+    const assets=resolve(distDir,"assets");
+    if(production&&existsSync(assets)) {
+      const assetCache=resolve(options.dataDir??process.env.DATA_DIR??resolve(rootDir,"data"),"ui-assets");
+      retainUiAssets(assets,assetCache);
+      app.use("/assets",serveUiAssets(assetCache));
+    }
     app.use(
       express.static(distDir, { index: false, maxAge: production ? "1h" : 0 }),
     );
-    if(production) {
-      const assetCache=resolve(options.dataDir??process.env.DATA_DIR??resolve(rootDir,"data"),"ui-assets");
-      const assets=resolve(distDir,"assets");
-      if(existsSync(assets))retainUiAssets(assets,assetCache);
-      app.use("/assets",express.static(assetCache,{index:false,maxAge:"1h"}));
-    }
     app.use("/assets",(req,res)=>res.sendStatus(404));
     app.get("/{*path}", serveShell);
   } else {
@@ -307,9 +337,11 @@ export async function createApp(options = {}) {
           : error.type === "entity.too.large"
             ? "This request is too large."
             : error.message;
-    // Provider errors can contain credentials in request URLs. Never echo stack traces or URLs.
-    if (status === 500 && !options.quiet)
-      console.error("TesPlay request failed:", error.name ?? "Error");
+    if (status >= 500 && !options.quiet) {
+      const frames = status === 500 ? String(error.stack || "").split("\n").slice(1).map((line) => /at (?:.*\()?(?:file:\/\/)?([^()\s]+:\d+):\d+\)?$/.exec(line.trim())?.[1]).filter(Boolean) : [];
+      const frame = frames.find((f) => !f.startsWith("node:") && !f.includes("/node_modules/")) || frames[0];
+      console.error("TesPlay request failed:", status, req.method, req.path.replace(/\/[^/]{20,}/g, "/…"), ...(res.locals.provider ? [`[${res.locals.provider}]`] : []), error.name ?? "Error", "-", error.message || "", frame ? `@ ${frame}` : "");
+    }
     res.status(status).json({ error: message, ...(error.code?{code:error.code}:{}) });
   });
   return {
@@ -319,7 +351,10 @@ export async function createApp(options = {}) {
     ctx,
     close() {
       qrAuth.close();
+      googleDevice.close();
+      setupCodes.close();
       remote.close();
+      ctx.transcoder.close();
       store.close();
     },
   };
@@ -346,6 +381,7 @@ if (
         );
     },
   );
+  process.once("exit", () => instance.ctx.transcoder.killAll());
   for (const signal of ["SIGTERM", "SIGINT"])
     process.once(signal, () => {
       server.close(() => {

@@ -1,0 +1,106 @@
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/inter/800.css";
+
+:root {
+  --ground: #0a0a0a;
+  --ground-deep: #050505;
+  --elev: #191919;
+  --elev-2: #2b2b2b;
+  --tile: #191919;
+  --sheet: #141414;
+  --sheet-card: #1f1f1f;
+  --divider: rgba(255, 255, 255, 0.09);
+  --glass: rgba(32, 32, 32, 0.85);
+  --glass-strong: rgba(32, 32, 32, 0.92);
+  --glass-line: rgba(255, 255, 255, 0.09);
+  --glass-rim: rgba(255, 255, 255, 0.09);
+  --hair: rgba(255, 255, 255, 0.09);
+  --panel: rgba(255, 255, 255, 0.06);
+  --raised: rgba(255, 255, 255, 0.13);
+  --raised-hover: rgba(255, 255, 255, 0.2);
+  --ink: #ffffff;
+  --sub: rgba(255, 255, 255, 0.66);
+  --faint: rgba(255, 255, 255, 0.5);
+  --value: rgba(255, 255, 255, 0.66);
+  --brand: #e8471e;
+  --brand-soft: rgba(232, 71, 30, 0.16);
+  --red: #d92128;
+  --red-text: #ff6467;
+  --tint: #64d2ff;
+  --on-tint: #000000;
+  --ok: #30d158;
+  --toggle-off: rgba(255, 255, 255, 0.2);
+  --pill: #ffffff;
+  --pill-ink: #111111;
+  --tab-on: #ffffff;
+  --scrim: 10, 10, 10;
+  --f: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-title: var(--f);
+  --f-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --t-large: 700 46px/1.05 var(--f);
+  --t-title2: 700 28px/1.15 var(--f);
+  --t-title3: 700 20px/1.25 var(--f);
+  --t-headline: 600 17px/1.3 var(--f);
+  --t-body: 400 17px/1.35 var(--f);
+  --t-subhead: 600 15px/1.33 var(--f);
+  --t-foot: 400 15px/1.4 var(--f);
+  --t-caption: 600 13px/1.3 var(--f);
+  --r-card: 16px;
+  --r-big: 16px;
+  --r-group: 28px;
+  --r-sheet: 28px;
+  --r-pill: 999px;
+  --h-control: 48px;
+  --h-small: 40px;
+  --tp-gutter: clamp(24px, 3.4vw, 72px);
+  --tp-hero-h: clamp(520px, 84vh, 1100px);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-push: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-io: cubic-bezier(0.4, 0, 0.2, 1);
+  color-scheme: dark;
+  background: var(--ground);
+}
+:root[data-theme="light"] {
+  --ground: #f2f2f7;
+  --elev: #ffffff;
+  --elev-2: #e6e7ec;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.86);
+  --glass-line: rgba(0, 0, 0, 0.08);
+  --hair: rgba(0, 0, 0, 0.08);
+  --ink: #0b0b0f;
+  --sub: rgba(60, 60, 67, 0.75);
+  --faint: rgba(60, 60, 67, 0.55);
+  --brand: #e2501f;
+  --brand-soft: rgba(226, 80, 31, 0.12);
+  --pill: #0b0b0f;
+  --pill-ink: #ffffff;
+  --tab-on: rgba(0, 0, 0, 0.08);
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--ground);
+}
+@media (max-width: 1100px) { :root { --tp-gutter: 32px; } }
+@media (max-width: 900px) { :root { --tp-gutter: 16px; } }
+@media (max-width: 600px) { :root { --t-large: 700 34px/1.1 var(--f); --t-title2: 700 22px/1.2 var(--f); } }
+body { background: var(--ground); }
+
+.tp {
+  color: var(--ink);
+  font-family: var(--f);
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+.tp h1, .tp h2, .tp h3 { margin: 0; font-family: var(--f); font-weight: 700; line-height: 1.05; text-wrap: balance; }
+.tp h1 { font: var(--t-large); letter-spacing: -0.01em; }
+.tp h2 { font: var(--t-title3); }
+.tp h3 { font: var(--t-subhead); }
+.tp p { margin: 0; }
+.tp .sub { color: var(--sub); }
+.tp .faint { color: var(--faint); }
+.tp .mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.tp .eyebrow { font: var(--t-subhead); color: var(--sub); }

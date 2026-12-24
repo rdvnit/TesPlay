@@ -18,6 +18,7 @@ export type RemotePlayback = Pick<
   fullscreenLocked?: boolean;
   subtitlesAvailable: boolean;
   subtitlesEnabled: boolean;
+  subtitleDelaySeconds?: number;
 };
 export type RemoteState = RemotePlayback & {
   item: Pick<
@@ -54,6 +55,7 @@ export function remotePlayback(
   localCaptions: boolean,
   localAvailable: boolean,
   fullscreenLocked = false,
+  subtitleDelaySeconds = 0,
 ): RemotePlayback {
   if (!snapshot) return { ...idleRemotePlayback, phase: "loading", fullscreen, fullscreenLocked };
   return {
@@ -72,5 +74,6 @@ export function remotePlayback(
     fullscreenLocked,
     subtitlesAvailable: snapshot.subtitleTracks.length > 0 || localAvailable,
     subtitlesEnabled: !!snapshot.selectedSubtitleTrackId || localCaptions,
+    subtitleDelaySeconds,
   };
 }

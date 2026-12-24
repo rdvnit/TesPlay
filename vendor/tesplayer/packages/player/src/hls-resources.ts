@@ -16,7 +16,6 @@ export interface HlsResourcePolicy {
   readonly depth: number;
 }
 
-/** Resource classification and bounded identities belong to one playback operation. */
 export class HlsResources {
   private readonly resources = new Map<string, HlsResourcePolicy>();
   private readonly keys = new Set<string>();
@@ -161,9 +160,6 @@ export class HlsResources {
       this.resources.set(childUrl, { kind: child.kind, depth: childDepth });
       if (!previous && (child.kind === 'segment' || child.kind === 'map')) {
         this.mediaOrder.push(childUrl);
-        // VOD playlists contain the whole title. Evicting their first segments
-        // before demux probes begin makes long Plex/YouTube titles unplayable.
-        // Live streams retain a rolling window; VOD retains both bounded inputs.
         const mediaLimit = this.isLive()
           ? this.policy.maxSegmentKeys
           : 2 * MAX_HLS_VOD_SEGMENTS + this.policy.maxPlaylistEntries;

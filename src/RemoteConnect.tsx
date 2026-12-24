@@ -20,7 +20,11 @@ export default function RemoteConnect({onConnected}:{onConnected:(auth:Auth,room
     };
     void discover();const timer=window.setInterval(discover,5000);return()=>{controller.abort();window.clearInterval(timer);};
   },[onConnected]);
-  return <><p>{busy?'Connecting to your screen…':screens.length?'Choose a screen from your account. No QR is needed.':'Open TesPlay on your screen. It will appear here automatically.'}</p><div className="remote-screen-list">{screens.map(screen=><button className="button ghost full" key={screen.id} disabled={busy} onClick={async()=>{
-    setBusy(true);setError('');try{const auth=await api<Auth&{roomId:string}>('/remote/connect',{screenId:screen.id});onConnected(auth,auth.roomId);}catch(e){setError(errorMessage(e));}finally{setBusy(false);}
-  }}><Monitor size={20}/>{screen.name}{screen.online?' · Online':' · Offline'}</button>)}</div>{error&&<p className="form-error" role="alert">{error}</p>}</>;
+  return <>
+    <p className="ph-lead">{busy?'Connecting to your screen…':screens.length?'Choose a screen signed in to your account. No QR needed.':'Open TesPlay on the car\'s screen. It shows up here on its own.'}</p>
+    {!!screens.length&&<div className="tp-list ph-list ph-gap" role="group" aria-label="Your screens">{screens.map(screen=><button type="button" className="tp-li" key={screen.id} disabled={busy} onClick={async()=>{
+      setBusy(true);setError('');try{const auth=await api<Auth&{roomId:string}>('/remote/connect',{screenId:screen.id});onConnected(auth,auth.roomId);}catch(e){setError(errorMessage(e));}finally{setBusy(false);}
+    }}><Monitor className="tp-chev" aria-hidden="true"/><span className="grow"><b>{screen.name}</b><span>{screen.online?'Online':'Offline'}</span></span></button>)}</div>}
+    {error&&<p className="ph-error" role="alert">{error}</p>}
+  </>;
 }

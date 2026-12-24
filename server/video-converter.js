@@ -4,8 +4,6 @@ import { stat, rm } from "node:fs/promises";
 import { httpError } from "./security.js";
 
 const execute = promisify(execFile);
-// File-only input and explicit demuxers prevent an uploaded playlist from
-// making network requests or opening arbitrary referenced files.
 const inputOptions = [
   "-protocol_whitelist", "file",
   "-format_whitelist", "mov,matroska,webm,avi,asf,flv,mpeg,mpegts,ogg,rm,mxf",

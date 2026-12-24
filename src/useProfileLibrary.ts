@@ -1,27 +1,28 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
 import { blankLibrary, createLibraryIdentity, ProfileLibrary } from './profile-library';
-import type { Connection } from './types';
+import type { Connection, Library } from './types';
 
-export default function useProfileLibrary({ userId, profileId, connections, onToast }: {
+export default function useProfileLibrary({ userId, profileId, connections, onToast, loaded }: {
   userId?: string | null;
   profileId?: string | null;
   connections: Connection[];
   onToast: (message: string) => void;
+  loaded?: Library;
 }) {
   const connectionsRef = useRef(connections);
   const toastRef = useRef(onToast);
+  const user = userId || null;
+  const profile = profileId || null;
+  const [storedIdentity, setIdentity] = useState(() => createLibraryIdentity(user, profile));
   const [controller] = useState(() => new ProfileLibrary({
     request: api,
     connections: () => connectionsRef.current,
     onToast: message => toastRef.current(message),
+    loaded: loaded && user ? { identity: storedIdentity, value: loaded } : undefined,
   }));
-  const user = userId || null;
-  const profile = profileId || null;
-  const [storedIdentity, setIdentity] = useState(() => createLibraryIdentity(user, profile));
   let identity = storedIdentity;
   if (identity.userId !== user || identity.profileId !== profile) {
-    // React owns this state transition and rolls it back if the render is abandoned.
     identity = createLibraryIdentity(user, profile, identity);
     setIdentity(identity);
   }

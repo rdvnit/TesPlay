@@ -3,6 +3,7 @@ import {
   scrypt as scryptCallback,
   timingSafeEqual,
   createHash,
+  createHmac,
   createCipheriv,
   createDecipheriv,
 } from "node:crypto";
@@ -13,7 +14,8 @@ import { resolve } from "node:path";
 const scrypt = promisify(scryptCallback);
 const SCRYPT_OPTIONS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const SESSION_COOKIE = "aperture_session";
-export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+export const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export function httpError(status, message) {
   const error = new Error(message);
@@ -93,8 +95,7 @@ export function loadEncryptionKey(dataDir, providedKey) {
   return key;
 }
 
-export function encryptJSON(value, key, scope) {
-  const nonce = randomBytes(12);
+export function encryptJSON(value, key, scope, nonce = randomBytes(12)) {
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   cipher.setAAD(Buffer.from(scope));
   const encrypted = Buffer.concat([
@@ -104,6 +105,11 @@ export function encryptJSON(value, key, scope) {
   return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString(
     "base64",
   );
+}
+
+export function repeatableNonce(value, key, scope) {
+  const nonceKey = createHmac("sha256", key).update(`nonce:${scope}`).digest();
+  return createHmac("sha256", nonceKey).update(JSON.stringify(value)).digest().subarray(0, 12);
 }
 
 export function decryptJSON(value, key, scope) {

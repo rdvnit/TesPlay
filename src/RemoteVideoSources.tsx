@@ -77,28 +77,33 @@ export default function RemoteVideoSources({
   }
   return (
     <>
-      <div className="cinema-video-sources" aria-label="Play your own video">
+      <div className="tp-list ph-list ph-gap" role="group" aria-label="Play your own video">
         <button
+          type="button"
+          className="tp-li"
           disabled={!online || busy}
           onClick={() => {
             setError("");
             setPanel("phone");
           }}
         >
-          <Smartphone size={17} />
-          From phone
+          <Smartphone className="tp-chev" aria-hidden="true" />
+          <span className="grow"><b>Upload from phone</b><span>MP4, MOV, MKV and more, up to 1 GB</span></span>
         </button>
         <button
+          type="button"
+          className="tp-li"
           disabled={!online || busy}
           onClick={() => {
             setError("");
             setPanel("link");
           }}
         >
-          <Link size={17} />
-          Video link
+          <Link className="tp-chev" aria-hidden="true" />
+          <span className="grow"><b>Send a link</b><span>A direct video file or .m3u8 playlist</span></span>
         </button>
       </div>
+      {!online && <p className="ph-foot">The car's screen is offline. Open TesPlay there to send a video.</p>}
       {panel && (
         <Modal
           title={

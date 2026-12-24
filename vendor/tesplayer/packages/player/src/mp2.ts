@@ -83,7 +83,6 @@ export interface Mp2WorkerLike {
   decodeFrame(frame: Uint8Array): Promise<DecodedPcm>;
   reset(): Promise<void>;
   free(): Promise<void>;
-  /** Present on the pinned WebWorker implementation, omitted from its .d.ts. */
   terminate?(): void;
 }
 
@@ -152,13 +151,6 @@ export class Mp2Decoder {
     return tracked;
   }
 
-  /**
-   * Synchronously terminates the pinned worker when cooperative `free()` cannot run.
-   * The wrapper's public type omits `terminate()`, but the class extends Worker in
-   * @wasm-audio-decoders/common 9.0.7 and its own free() ends by calling terminate().
-   * A failed direct termination retains ownership, rejects any disposal waiter,
-   * and throws synchronously so teardown callers can never mistake it for success.
-   */
   forceTerminate(): void {
     if (this.lifetimeState === 'terminated') return;
     const worker = this.worker;

@@ -10,6 +10,28 @@ const fields: Record<
     optional?: boolean;
   }[]
 > = {
+  channels: [
+    {
+      key: 'url',
+      label: 'Channels DVR server URL',
+      placeholder: 'http://192.168.1.20:8089',
+    },
+  ],
+  emby: [
+    { key: 'url', label: 'Emby server URL', placeholder: 'http://192.168.1.20:8096' },
+    { key: 'username', label: 'Username', placeholder: 'Your Emby username' },
+    { key: 'password', label: 'Password', placeholder: 'Your Emby password', secret: true, optional: true },
+  ],
+  jellyfin: [
+    { key: 'url', label: 'Jellyfin server URL', placeholder: 'http://192.168.1.20:8096' },
+    { key: 'username', label: 'Username', placeholder: 'Your Jellyfin username' },
+    { key: 'password', label: 'Password', placeholder: 'Your Jellyfin password', secret: true, optional: true },
+  ],
+  silo: [
+    { key: 'url', label: 'Silo server URL', placeholder: 'http://192.168.1.20:8096' },
+    { key: 'username', label: 'Username', placeholder: 'Username, or username#Profile' },
+    { key: 'password', label: 'Password', placeholder: 'Your Silo password', secret: true, optional: true },
+  ],
   xtream: [
     {
       key: "url",
@@ -23,12 +45,26 @@ const fields: Record<
       placeholder: "Your IPTV password",
       secret: true,
     },
+    {
+      key: "guideUrl",
+      label: "TV guide URL (optional)",
+      placeholder: "Found automatically; add an XMLTV link only if the guide stays empty",
+      secret: true,
+      optional: true,
+    },
   ],
   m3u: [
     {
       key: "url",
       label: "Playlist URL",
       placeholder: "https://provider.example/playlist.m3u",
+      optional: true,
+    },
+    {
+      key: "guideUrl",
+      label: "TV guide URL (optional)",
+      placeholder: "Found automatically; add an XMLTV link only if the guide stays empty",
+      secret: true,
       optional: true,
     },
   ],

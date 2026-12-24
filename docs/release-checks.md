@@ -1,5 +1,16 @@
 # Release checks
 
+## Version 0.3.0 — 24 December 2026
+
+Checked on the release source before publishing:
+
+- All 616 automated tests pass, and the production build and the Docker image build succeed.
+- `npm audit --audit-level=high` reports nothing at high or critical level. Two moderate advisories remain in the Vitest test tool, which is not part of the running app.
+- Gitleaks finds no secrets in the source or the Git history. Two allowlist entries were added for dummy values in tests.
+- Screenshots come from a disposable demo installation with invented titles, channels and accounts.
+
+No Tesla has been tested with this version yet, and Emby was only tested against a simulated server. Jellyfin and Silo were tested against real servers.
+
 ## Version 0.2.0 — 4 November 2026
 
 The release source was exported into a fresh repository with one initial commit. It contains the maintained source, documentation, demo screenshots and required license notices. Runtime environment files, databases, credentials, recovery copies and private development records are excluded. Commit attribution uses the maintainer's public GitHub handle and noreply email address.

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp} from '../server/index.js';
 import {stremioManifestUrl,stremioManifest,stremioSupports,stremioIdentity,stremioStreamReason} from '../server/stremio.js';
-import {catalogManifest,streamManifest,configuredUrl,stremioProviderFixture} from './helpers/stremio-fixture.js';
+import {catalogManifest,streamManifest,configuredUrl,animeUrl,stremioProviderFixture} from './helpers/stremio-fixture.js';
 
 async function fixture(t){
   const dataDir=await mkdtemp(join(tmpdir(),'tesplay-stremio-'));
@@ -65,7 +65,7 @@ test('cancelled and expired sign-ins do not create connections',async t=>{
   assert.equal((await f.request('/stremio/link/check',{id:link.id})).status,410);
   const second=(await f.request('/stremio/link',{})).data;f.advance(301000);
   assert.equal((await f.request('/stremio/link/check',{id:second.id})).status,410);
-  assert.equal((await f.request('/connections')).data.connections.length,0);
+  assert.equal((await f.request('/connections')).data.connections.filter(c=>!c.builtIn).length,0);
 });
 
 test('addon selection, hidden catalogs, configured-link edits and reimport preserve local choices',async t=>{
@@ -110,12 +110,54 @@ test('catalogs search and paginate without exposing URLs; episode IDs and next n
   assert.equal((await f.request('/episodes'+query(c,'not-a-media-id'))).status,400);
 });
 
+test('anime-typed catalogs show as series rows and their titles open, list episodes and find sources',async t=>{
+  const f=await fixture(t),c=await f.connect();
+  assert.equal((await f.request('/stremio/addon',{connectionId:c.id,url:animeUrl})).status,201);
+  const anime=(await f.request(`/stremio/${c.id}/catalogs`)).data.catalogs.find(row=>row.type==='anime');
+  assert.equal(anime.kind,'series');assert.match(anime.name,/Top Anime/);
+  assert.ok((await f.request(`/stremio/${c.id}/catalogs?kind=series&search=1`)).data.catalogs.some(row=>row.id===anime.id));
+  assert.ok(!(await f.request(`/stremio/${c.id}/catalogs?kind=movie`)).data.catalogs.some(row=>row.id===anime.id));
+  const items=(await f.request('/catalog'+query(c,'',{category:anime.id,kind:'anime'}))).data.items;
+  assert.deepEqual(items.map(i=>[i.title,i.type,i.contentKind]),[['Sample anime','series','series'],['Sample anime film','series','series']]);
+  const show=await f.request('/episodes'+query(c,items[0].id));assert.equal(show.data.items.length,1);assert.equal(show.data.items[0].type,'episode');assert.equal(show.data.items[0].seriesId,items[0].id);
+  const options=await f.request('/playback/options'+query(c,show.data.items[0].id));assert.equal(options.data.sources[0].label,'Anime direct');
+  assert.ok(f.state.requests.some(url=>url.includes('anime.example')&&url.includes('/stream/series/mal%3A1%3A1%3A1.json')));
+  const film=await f.request('/episodes'+query(c,items[1].id));assert.equal(film.data.items.length,1);assert.equal(film.data.items[0].type,'movie');
+  const filmOptions=await f.request('/playback/options'+query(c,film.data.items[0].id));assert.equal(filmOptions.data.item.title,'Sample anime film');assert.equal(filmOptions.data.sources.length,1);
+  assert.ok(f.state.requests.some(url=>url.includes('anime.example')&&url.includes('/stream/movie/mal%3A2.json')));
+});
+
+test('IMDb titles listed without artwork fall back to MetaHub posters, other IDs stay without',async t=>{
+  const f=await fixture(t),c=await f.connect();
+  assert.equal((await f.request('/stremio/addon',{connectionId:c.id,url:animeUrl})).status,201);
+  const anime=(await f.request(`/stremio/${c.id}/catalogs`)).data.catalogs.find(row=>row.type==='anime');
+  f.state.animeCatalog=[{id:'tt2560140',type:'series',name:'Attack on Titan'},{id:'mal:16498',type:'series',name:'Shingeki no Kyojin',imdb_id:'tt2560140'},{id:'mal:3',type:'series',name:'No artwork',poster:'  '}];
+  const [imdb,mapped,other]=(await f.request('/catalog'+query(c,'',{category:anime.id,kind:'anime'}))).data.items;
+  for(const item of [imdb,mapped]){assert.ok(item.poster.startsWith('/api/media/a_'));assert.ok(item.backdrop.startsWith('/api/media/a_'));}
+  assert.ok(!JSON.stringify(imdb).includes('metahub'));
+  assert.equal(other.poster,undefined);assert.equal(other.backdrop,undefined);
+});
+
+test('titles still open when the metadata addon answers with another ID or fails',async t=>{
+  const f=await fixture(t),c=await f.connect();
+  await f.request('/stremio/addon',{connectionId:c.id,url:animeUrl});
+  const anime=(await f.request(`/stremio/${c.id}/catalogs`)).data.catalogs.find(row=>row.type==='anime');
+  const items=(await f.request('/catalog'+query(c,'',{category:anime.id,kind:'anime'}))).data.items;
+  f.state.animeMeta='canonical';
+  const show=await f.request('/episodes'+query(c,items[0].id));assert.equal(show.status,200);assert.equal(show.data.items[0].seriesId,items[0].id);
+  f.state.animeMeta='broken';
+  const film=await f.request('/episodes'+query(c,items[1].id));assert.equal(film.status,200);
+  assert.equal(film.data.items[0].title,'Sample anime film');assert.equal(film.data.items[0].type,'movie');
+  assert.equal((await f.request('/playback/options'+query(c,film.data.items[0].id))).data.sources.length,1);
+  assert.equal((await f.request('/episodes'+query(c,stremioIdentity('anime','mal:404')))).status,404);
+});
+
 test('sources resolve to authenticated TesPlayer media, reject torrents, renew and invalidate when addons change',async t=>{
   const f=await fixture(t),c=await f.connect(),id=stremioIdentity('movie','ttmovie');
   const options=await f.request('/playback/options'+query(c,id));assert.equal(options.data.sources.length,3);assert.equal(options.data.sources[0].unavailable,true);
   assert.ok(!JSON.stringify(options.data).includes('private-playback-token'));
   assert.equal((await f.request('/playback'+query(c,id,{sourceId:options.data.sources[0].id}))).status,400);
-  const playback=await f.request('/playback'+query(c,id,{sourceId:options.data.sources[1].id}));assert.equal(playback.status,200);assert.equal(playback.data.provider,'stremio');assert.equal(playback.data.type,'video');assert.match(playback.data.url,/^\/api\/media\/m_/);assert.equal(playback.data.subtitles.length,1);
+  const playback=await f.request('/playback'+query(c,id,{sourceId:options.data.sources[1].id}));assert.equal(playback.status,200);assert.equal(playback.data.provider,'stremio');assert.equal(playback.data.type,'video');assert.match(playback.data.url,/^\/api\/media\/m_/);assert.deepEqual(playback.data.subtitles.map(s=>s.label),['English 1','Spanish','English 2']);assert.equal(new Set(playback.data.subtitles.map(s=>s.id)).size,3);assert.equal(f.resources.find(resource=>resource.kind==='subtitle').language,'eng');
   assert.ok(!JSON.stringify(playback.data).includes('private-'));assert.ok(!JSON.stringify(playback.data).includes('video.example'));
   const direct=f.resources.find(resource=>resource.url?.includes('private-playback-token'));
   assert.equal(direct.headers['User-Agent'],'Fixture player');assert.equal(direct.headers.Host,undefined);assert.equal(direct.headers['X-Bad'],undefined);
@@ -185,4 +227,13 @@ test('the phone forwards an opaque selected source to its paired screen without 
   assert.ok(payload.includes(sourceId));assert.ok(payload.includes('"settings"'));assert.ok(!payload.includes('private-'));
   assert.equal((await f.request('/remote/command',{roomId:pair.roomId,command:'load',item,settings:{sourceId:'https://not-a-source.example'}},'POST',token)).status,400);
   await reader.cancel();
+});
+
+test('an IMDb id from Stremio reaches the image link',async t=>{
+  const f=await fixture(t),c=await f.connect();f.ctx.setTmdbKey('0123456789abcdef0123456789abcdef');
+  const root=await f.request(`/stremio/${c.id}/catalogs`),category=root.data.catalogs.find(row=>row.type==='movie').id;
+  const {movie}=await import('./helpers/stremio-fixture.js'),kept=movie.id;movie.id='tt1234567';t.after(()=>{movie.id=kept;});
+  const list=await f.request('/catalog'+query(c,'',{category,kind:'movie',limit:'12',page:'1'}));
+  const wanted=new URL(list.data.items[0].poster,'http://x').searchParams;
+  assert.equal(wanted.get('i'),'tt1234567');assert.equal(wanted.get('y'),'2026');
 });

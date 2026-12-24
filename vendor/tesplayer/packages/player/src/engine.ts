@@ -13,7 +13,6 @@ import type {
 import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
 import {
   ALL_FORMATS,
-  AudioBufferSink,
   BufferSource,
   CustomPathedSource,
   EncodedPacketSink,
@@ -25,7 +24,9 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 
+import { decodeAudio, stretchAudio, type AudioDecodeFunction } from './audio-decode.js';
 import { probeTrackDecoderCapability } from './capabilities.js';
+import { canDecodeDolby, decodeDolbyInWorker } from './worker-audio-decoder.js';
 import { MediaClock, presentationDelaySeconds } from './clock.js';
 import {
   BoundedVideoDecoderController,
@@ -41,9 +42,14 @@ import {
   timeoutError,
 } from './errors.js';
 import { CanvasRenderer, type CanvasSample } from './canvas-renderer.js';
+import { FramePacer } from './frame-pacer.js';
+import type { DecodedAudioChunk } from './worker-audio-decoder.js';
 import { HlsResources } from './hls-resources.js';
 import { detectMpegAudioLayer, Mp2Decoder } from './mp2.js';
+import { carriesSps } from './avc.js';
+import { PacketBuffer, pumpPackets, type BufferedPacket } from './packet-buffer.js';
 import { BoundedAsyncQueue, waitForDelay } from './queue.js';
+import { resumableResponse } from './resumable-response.js';
 import {
   activeCuesAt,
   loadSubtitleResource,
@@ -57,8 +63,8 @@ export interface PlayerEngineOptions {
   policy?: PlayerPolicy;
   services: PlayerEngineServices;
   capabilities: PlayerEngine['capabilities'];
-  /** Focused test seam. Production callers should omit this field. */
   dependencies?: PlayerEngineDependencies;
+  endLiveAtStreamEnd?: boolean;
 }
 
 interface DisposableInput {
@@ -106,9 +112,11 @@ export interface PlayerEngineDependencies {
   fetch?: typeof fetch;
   createInput?: (options: ConstructorParameters<typeof Input>[0]) => Input;
   createVideoDecoder?: (init: VideoDecoderInit) => VideoDecoderLike;
-  createAudioSink?: (track: InputAudioTrack) => AudioBufferSink;
   createPacketSink?: (track: InputAudioTrack | InputVideoTrack) => EncodedPacketSink;
+  decodeAudio?: AudioDecodeFunction;
   createMp2Decoder?: () => Mp2Decoder;
+  canDecodeDolby?: typeof canDecodeDolby;
+  decodeDolby?: typeof decodeDolbyInWorker;
   openPipeline?: (context: {
     session: PlaybackSession;
     signal: AbortSignal;
@@ -125,17 +133,38 @@ type IntervalHandle = ReturnType<typeof setInterval>;
 
 type InvocationDomain = 'generation' | 'selection' | 'subtitle' | 'audio' | 'controls';
 
+interface TrackBuffers {
+  readonly controller: AbortController;
+  readonly video: PacketBuffer | null;
+  readonly audio: PacketBuffer | null;
+}
+
+interface MediaSource {
+  owner: Operation | null;
+  readonly controller: AbortController;
+  readonly inputs: Set<DisposableInput>;
+  readonly hls: HlsResources;
+  pipeline: EnginePipeline | null;
+  buffers: TrackBuffers | null;
+  liveTimelineOffset: number | null;
+  readonly lastRawTimestamp: Record<'audio' | 'video', number | null>;
+  readonly trackTimelineOffset: Record<'audio' | 'video', number | null>;
+  retryingSince: number | null;
+  readonly downloads: Set<AbortController>;
+  superseded: boolean;
+  disposed: boolean;
+}
+
 interface Operation {
   readonly generation: number;
   readonly controller: AbortController;
-  readonly inputs: Set<DisposableInput>;
+  readonly source: MediaSource;
   readonly videoDecoders: Set<VideoDecoderLike>;
   readonly videoDecoderControllers: Set<BoundedVideoDecoderController>;
   readonly videoFrames: Set<OwnedVideoSample>;
   readonly videoQueues: Set<BoundedAsyncQueue<OwnedVideoSample>>;
   readonly mp2Decoders: Set<Mp2Decoder>;
   readonly tasks: Set<Promise<unknown>>;
-  readonly hls: HlsResources;
   readonly timers: Set<IntervalHandle>;
   pipeline: EnginePipeline | null;
   outerSignal: AbortSignal | null;
@@ -143,10 +172,7 @@ interface Operation {
   subtitleController: AbortController | null;
   subtitleEpoch: number;
   recoveryTask: Promise<void> | null;
-  liveTimelineOffset: number | null;
   liveRefreshStarted: boolean;
-  readonly lastRawTimestamp: Record<'audio' | 'video', number | null>;
-  readonly trackTimelineOffset: Record<'audio' | 'video', number | null>;
   readonly authorityVersions: Record<InvocationDomain, number>;
   readonly invocations: Map<InvocationDomain, InvocationAuthority>;
   readonly audioNodes: Set<AudioBufferSourceNode>;
@@ -159,10 +185,6 @@ interface Operation {
   disposed: boolean;
 }
 
-/**
- * Immutable public-call identity with an explicitly transferable operation lease.
- * A transfer is allowed only when that invocation itself replaces its generation.
- */
 interface InvocationAuthority {
   readonly id: number;
   readonly domain: InvocationDomain;
@@ -176,14 +198,24 @@ interface ResolvedPlayerEngineDependencies {
   fetch: typeof fetch;
   createInput(options: ConstructorParameters<typeof Input>[0]): Input;
   createVideoDecoder(init: VideoDecoderInit): VideoDecoderLike;
-  createAudioSink(track: InputAudioTrack): AudioBufferSink;
   createPacketSink(track: InputAudioTrack | InputVideoTrack): EncodedPacketSink;
+  decodeAudio: AudioDecodeFunction;
   createMp2Decoder(): Mp2Decoder;
+  canDecodeDolby: typeof canDecodeDolby;
+  decodeDolby: typeof decodeDolbyInWorker;
   openPipeline: PlayerEngineDependencies['openPipeline'] | undefined;
   inspectPipeline: PlayerEngineDependencies['inspectPipeline'] | undefined;
 }
 
 const CLEANUP_TIMEOUT_MS = 2_000;
+const MAX_RESTART_REWIND_SECONDS = 30;
+const STARVED_SECONDS = 0.1;
+const REPEATED_STALL_MS = 60_000;
+const START_PERIOD_MS = 10_000;
+const START_REBUFFER_SECONDS = 1;
+const SMOOTH_START_SECONDS = 0.5;
+const REBUFFER_PATIENCE_MS = 10_000;
+const MAX_RETRY_DELAY_MS = 5_000;
 
 function browserBaseUrl(): string {
   const runtime = globalThis as unknown as { location?: Location };
@@ -277,12 +309,17 @@ export class CanvasPlayerEngine implements PlayerEngine {
   private readonly compatibilityModes = new Set<string>();
   private audioContext: AudioContext | null;
   private readonly ownsAudioContext: boolean;
+  private readonly endLiveAtStreamEnd: boolean;
 
   private operation: Operation;
   private request: PlayerLoadRequest | null = null;
   private session: PlaybackSession | null = null;
   private subtitleCues: PlayerSubtitleCue[] = [];
+  private readonly pacer = new FramePacer();
+  private readonly exhaustedErrors = new WeakSet<object>();
   private lastProgressMonotonic = 0;
+  private lastRebufferMonotonic: number | null = null;
+  private playStartedMonotonic = 0;
   private nextInvocationId = 0;
   private destroyed = false;
   private destroyPromise: Promise<void> | null = null;
@@ -291,6 +328,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
   constructor(options: PlayerEngineOptions) {
     this.renderer = new CanvasRenderer(options.canvas);
     this.services = options.services;
+    this.endLiveAtStreamEnd = options.endLiveAtStreamEnd === true;
     this.policy = {
       ...DEFAULT_PLAYER_POLICY,
       ...options.policy,
@@ -306,11 +344,12 @@ export class CanvasPlayerEngine implements PlayerEngine {
         dependencies.createInput ?? ((inputOptions) => new Input(inputOptions)),
       createVideoDecoder:
         dependencies.createVideoDecoder ?? ((init) => new VideoDecoder(init)),
-      createAudioSink:
-        dependencies.createAudioSink ?? ((track) => new AudioBufferSink(track)),
       createPacketSink:
         dependencies.createPacketSink ?? ((track) => new EncodedPacketSink(track)),
+      decodeAudio: dependencies.decodeAudio ?? decodeAudio,
       createMp2Decoder: dependencies.createMp2Decoder ?? (() => new Mp2Decoder()),
+      canDecodeDolby: dependencies.canDecodeDolby ?? canDecodeDolby,
+      decodeDolby: dependencies.decodeDolby ?? decodeDolbyInWorker,
       openPipeline: dependencies.openPipeline,
       inspectPipeline: dependencies.inspectPipeline,
     };
@@ -603,7 +642,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
       try {
         await this.withCleanupDeadline(this.audioContext.close());
       } catch {
-        // Browser AudioContext shutdown is best-effort after bounded task cleanup.
       }
     }
     this.audioContext = null;
@@ -765,6 +803,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
         );
     }
     start = this.clampToSeekWindow(start);
+    if (start > this.policy.bufferAheadSeconds) this.supersedeDownloads(operation.source);
     this.state.positionSeconds = start;
     this.clock.seek(start, this.services.now());
     if (
@@ -817,7 +856,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
     const pipeline = operation.pipeline;
     this.state.audioUnlocked = isAudioContextRunning(this.audioContext);
     this.state.diagnostics.audioContextState = audioContextState(this.audioContext);
-    // Playback needs a local gesture before audio output and decoder work begin.
     if (pipeline.audioTrack && !isAudioContextRunning(this.audioContext)) {
       this.emitState();
       this.ensureInvocationCurrent(invocation);
@@ -827,8 +865,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
     const start = this.clampToSeekWindow(this.state.positionSeconds);
     const now = this.services.now();
     this.clock.start(start, now);
-    // Reopening after a pause can take seconds. History and recovery must stay
-    // at the saved place until the first decoded sound establishes the clock.
     if (pipeline.audioTrack) this.clock.pause(now);
     operation.basePresentationTime = this.presentationNow();
     operation.nextAudioTime =
@@ -840,19 +876,19 @@ export class CanvasPlayerEngine implements PlayerEngine {
     this.state.phase = 'playing';
     this.startLiveRefresh(operation);
     this.lastProgressMonotonic = this.services.now();
+    this.playStartedMonotonic = this.lastProgressMonotonic;
     this.startStateTimer(operation);
     this.emitState();
     this.ensureInvocationCurrent(invocation);
     const tasks: Promise<void>[] = [];
     if (pipeline.videoTrack)
       tasks.push(
-        this.runVideo(pipeline.videoTrack, pipeline.timelineOrigin, start, operation),
+        this.runVideo(pipeline.videoTrack, start, operation),
       );
     if (pipeline.audioTrack)
       tasks.push(
         this.runAudio(
           pipeline.audioTrack,
-          pipeline.timelineOrigin,
           start,
           operation,
         ).then(() => {
@@ -862,15 +898,14 @@ export class CanvasPlayerEngine implements PlayerEngine {
     const playback = Promise.all(tasks).then(() => {
       if (!this.isCurrent(operation) || this.state.phase !== 'playing') return;
       this.updatePosition();
-      if (!this.state.isLive) this.finishNaturalEnd(operation);
+      if (!this.state.isLive || this.endLiveAtStreamEnd) this.finishNaturalEnd(operation);
     });
-    void this.trackTask(
-      operation,
-      playback.catch(async (error: unknown) => {
+    void this.trackTask(operation, playback)
+      .catch(async (error: unknown) => {
         if (this.isCancellation(error, operation)) return;
         await this.handlePlaybackFailure(error, 'decode', operation);
-      }),
-    );
+      })
+      .catch(() => undefined);
   }
 
   private async pause(invocation: InvocationAuthority): Promise<void> {
@@ -881,7 +916,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.playheadAudioTime(),
     );
     const old = this.operation;
-    this.replaceOperation(undefined, invocation);
+    this.replaceOperation(undefined, invocation, !this.state.isLive);
     this.ensureInvocationCurrent(invocation);
     await this.drainOperation(old);
     this.ensureInvocationCurrent(invocation);
@@ -910,6 +945,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
     positionSeconds: number,
     resumeOverride: boolean | undefined,
     invocation: InvocationAuthority,
+    reopen = false,
   ): Promise<void> {
     this.ensureInvocationCurrent(invocation);
     if (!this.request || !this.session) return;
@@ -917,38 +953,300 @@ export class CanvasPlayerEngine implements PlayerEngine {
       resumeOverride ??
       (this.state.phase === 'playing' || this.state.phase === 'stalled');
     const target = this.clampToSeekWindow(positionSeconds);
-    this.state.phase = 'seeking';
-    this.emitState();
-    this.ensureInvocationCurrent(invocation);
     const old = this.operation;
-    const operation = this.replaceOperation(undefined, invocation);
+    const source = old.source;
+    const buffered = !reopen && this.isBuffered(source, target);
+    const reuse =
+      buffered ||
+      (!reopen &&
+        source.pipeline !== null &&
+        !source.disposed &&
+        !this.state.isLive &&
+        !isContinuous(this.session) &&
+        !source.buffers?.video?.error &&
+        !source.buffers?.audio?.error);
+    if (!buffered) {
+      this.state.phase = 'seeking';
+      this.emitState();
+      this.ensureInvocationCurrent(invocation);
+    }
+    const operation = this.replaceOperation(undefined, invocation, reuse);
     this.ensureInvocationCurrent(invocation);
+    if (reuse && !buffered) {
+      this.closeBuffers(source);
+      this.supersedeDownloads(source);
+    }
     await this.drainOperation(old);
     this.ensureInvocationCurrent(invocation);
     this.state.positionSeconds = target;
     this.clock.seek(target, this.services.now());
-    const local = await this.openPipeline(this.session, operation);
-    this.ensureInvocationCurrent(invocation);
-    operation.pipeline = local;
-    const metadata = await this.inspectTracks(local, operation, invocation);
-    this.ensureInvocationCurrent(invocation);
-    if (metadata === null) return;
-    this.applyPipelineMetadata(local, metadata);
-    await this.loadSelectedSubtitles(operation);
+    if (reuse) {
+      source.buffers?.video?.setPlayhead(target);
+      source.buffers?.audio?.setPlayhead(target);
+      if (!buffered) this.ensureBuffers(operation, target);
+    } else {
+      const local = await this.openPipeline(this.session, operation);
+      this.ensureInvocationCurrent(invocation);
+      operation.pipeline = local;
+      const metadata = await this.inspectTracks(local, operation, invocation);
+      this.ensureInvocationCurrent(invocation);
+      if (metadata === null) return;
+      this.applyPipelineMetadata(local, metadata);
+    }
+    if (!reuse) await this.loadSelectedSubtitles(operation);
+    else if (this.state.isLive || this.subtitleCues.length === 0)
+      void this.trackTask(operation, this.loadSelectedSubtitles(operation)).catch(
+        () => undefined,
+      );
     this.ensureInvocationCurrent(invocation);
     this.state.activeSubtitleCues = activeCuesAt(this.subtitleCues, target);
     this.state.phase = wasPlaying ? 'ready' : 'paused';
     this.startLiveRefresh(operation);
-    this.emitState();
+    if (!buffered || !wasPlaying) this.emitState();
     this.ensureInvocationCurrent(invocation);
     if (wasPlaying) await this.play(invocation);
+  }
+
+  private isBuffered(source: MediaSource, position: number): boolean {
+    const buffers = source.buffers;
+    if (source.disposed || source.pipeline === null || buffers === null) return false;
+    const tracks = [buffers.video, buffers.audio].filter((buffer) => buffer !== null);
+    return tracks.length > 0 && tracks.every((buffer) => buffer.covers(position));
+  }
+
+  private ensureBuffers(operation: Operation, start: number): TrackBuffers {
+    const source = operation.source;
+    if (source.buffers !== null) return source.buffers;
+    const pipeline = source.pipeline;
+    const videoTrack = pipeline?.videoTrack ?? null;
+    const audioTrack = pipeline?.audioTrack ?? null;
+    const limits = {
+      aheadSeconds: this.policy.bufferAheadSeconds,
+      behindSeconds: this.policy.bufferBehindSeconds,
+    };
+    const buffers: TrackBuffers = {
+      controller: new AbortController(),
+      video:
+        videoTrack === null
+          ? null
+          : new PacketBuffer(start, {
+              ...limits,
+              maxBytes: this.policy.maxPacketBufferBytes,
+            }),
+      audio:
+        audioTrack === null
+          ? null
+          : new PacketBuffer(start, {
+              ...limits,
+              maxBytes: Math.ceil(this.policy.maxPacketBufferBytes / 4),
+            }),
+    };
+    if (buffers.video !== null) buffers.video.peer = buffers.audio;
+    if (buffers.audio !== null) buffers.audio.peer = buffers.video;
+    source.buffers = buffers;
+    const origin = pipeline?.timelineOrigin ?? 0;
+    const rawStart =
+      origin +
+      (this.state.isLive ? start - (this.state.seekableStartSeconds ?? 0) : start);
+    const signal = AbortSignal.any([source.controller.signal, buffers.controller.signal]);
+    if (buffers.video !== null && videoTrack !== null)
+      void pumpPackets(
+        buffers.video,
+        this.readPackets('video', videoTrack, rawStart, origin, start, source),
+        signal,
+      );
+    if (buffers.audio !== null && audioTrack !== null)
+      void pumpPackets(
+        buffers.audio,
+        this.packetsAfterPicture(
+          this.readPackets('audio', audioTrack, rawStart, origin, start, source),
+          pipeline?.inputs.length === 1 && this.session?.streamKind === 'direct-file'
+            ? buffers.video
+            : null,
+          start,
+          signal,
+        ),
+        signal,
+      );
+    return buffers;
+  }
+
+  private async *packetsAfterPicture(
+    packets: AsyncIterable<BufferedPacket>,
+    video: PacketBuffer | null,
+    start: number,
+    signal: AbortSignal,
+  ): AsyncGenerator<BufferedPacket> {
+    while (
+      video !== null &&
+      !video.ended &&
+      video.error === null &&
+      (video.end === null || video.end < start)
+    )
+      await video.changed(signal);
+    yield* packets;
+  }
+
+  private async *readPackets(
+    kind: 'audio' | 'video',
+    track: InputAudioTrack | InputVideoTrack,
+    rawStart: number,
+    timelineOrigin: number,
+    start: number,
+    source: MediaSource,
+  ): AsyncGenerator<BufferedPacket> {
+    const sink = this.dependencies.createPacketSink(track);
+    const verify = { skipLiveWait: false, verifyKeyPackets: true };
+    let first =
+      kind === 'video'
+        ? ((await sink.getKeyPacket(rawStart, verify)) ??
+          (await sink.getFirstKeyPacket(verify)))
+        : ((await sink.getPacket(rawStart, { skipLiveWait: true })) ??
+          (await sink.getFirstPacket({ skipLiveWait: true })));
+    if (!first) return;
+    const config =
+      kind === 'video' ? await (track as InputVideoTrack).getDecoderConfig() : null;
+    let needsSps = config?.codec.startsWith('avc') === true && !config.description;
+    if (needsSps) {
+      const requested = first.timestamp;
+      let candidate: typeof first | null = first;
+      while (
+        candidate &&
+        !carriesSps(candidate.data) &&
+        requested - candidate.timestamp < MAX_RESTART_REWIND_SECONDS
+      ) {
+        const before: number = candidate.timestamp;
+        candidate = await sink.getKeyPacket(before - 0.001, verify);
+        if (candidate && candidate.timestamp >= before) candidate = null;
+      }
+      if (candidate && carriesSps(candidate.data)) first = candidate;
+      else needsSps = false;
+    }
+    for await (const packet of sink.packets(
+      first,
+      undefined,
+      kind === 'video' ? verify : { skipLiveWait: false },
+    ))
+      yield {
+        data: packet.data,
+        type:
+          needsSps && packet.type === 'key' && !carriesSps(packet.data)
+            ? 'delta'
+            : packet.type,
+        duration: packet.duration,
+        timestamp: this.normalizeMediaTimestamp(
+          kind,
+          packet.timestamp,
+          timelineOrigin,
+          start,
+          source,
+        ),
+      };
+  }
+
+  private isStarved(operation: Operation): boolean {
+    const buffers = operation.source.buffers;
+    if (buffers === null) return false;
+    if (
+      operation.pipeline?.audioTrack && !operation.audioEnded
+        ? !this.clock.isAudioAnchored
+        : operation.lastVideoTimestamp === null
+    )
+      return false;
+    return [buffers.video, buffers.audio].some(
+      (buffer) =>
+        buffer !== null &&
+        !buffer.ended &&
+        buffer.aheadOf(this.state.positionSeconds) < STARVED_SECONDS,
+    );
+  }
+
+  private async rebuffer(operation: Operation): Promise<void> {
+    const invocation = this.createInvocation(operation);
+    try {
+      this.updatePosition();
+      const position = this.state.positionSeconds;
+      const now = this.services.now();
+      const repeated =
+        this.lastRebufferMonotonic !== null &&
+        now - this.lastRebufferMonotonic < REPEATED_STALL_MS;
+      const starting = !repeated && now - this.playStartedMonotonic < START_PERIOD_MS;
+      const seconds = starting
+        ? Math.min(START_REBUFFER_SECONDS, this.policy.rebufferSeconds)
+        : repeated
+          ? this.policy.repeatRebufferSeconds
+          : this.policy.rebufferSeconds;
+      if (!starting) this.state.diagnostics.stallCount++;
+      const next = this.replaceOperation(undefined, invocation, true);
+      this.state.phase = 'stalled';
+      this.clock.pause(now);
+      this.clock.seek(position, now);
+      this.emitState();
+      this.ensureInvocationCurrent(invocation);
+      await this.drainOperation(operation);
+      this.ensureInvocationCurrent(invocation);
+      await this.waitForBuffer(
+        next,
+        position,
+        seconds * Math.max(1, this.state.playbackRate),
+      );
+      this.ensureInvocationCurrent(invocation);
+      if (!starting) this.lastRebufferMonotonic = this.services.now();
+      this.state.phase = 'ready';
+      this.startLiveRefresh(next);
+      await this.play(invocation);
+      this.playStartedMonotonic = Number.NEGATIVE_INFINITY;
+    } catch (error) {
+      const current = invocation.operation;
+      if (this.isInvocationAuthoritative(invocation) && !this.isCancellation(error, current)) {
+        this.state.phase = 'stalled';
+        await this.handlePlaybackFailure(error, 'rebuffer', current, invocation);
+      }
+    } finally {
+      this.releaseInvocation(invocation);
+    }
+  }
+
+  private async waitForBuffer(
+    operation: Operation,
+    position: number,
+    seconds: number,
+  ): Promise<void> {
+    const startedAt = this.services.now();
+    let progressAt = startedAt;
+    let seenEnd = 0;
+    for (;;) {
+      this.ensureCurrent(operation);
+      const source = operation.source;
+      const buffers = [source.buffers?.video, source.buffers?.audio].filter(
+        (buffer) => buffer !== null && buffer !== undefined,
+      );
+      for (const buffer of buffers) if (buffer.error !== null) throw buffer.error;
+      const now = this.services.now();
+      const enough = (target: number): boolean =>
+        buffers.every(
+          (buffer) =>
+            buffer.ended || buffer.aheadOf(position) >= target || !buffer.hasRoom(),
+        );
+      if (enough(seconds) || (now - startedAt > REBUFFER_PATIENCE_MS && enough(1)))
+        return;
+      const end = buffers.reduce((total, buffer) => total + (buffer.end ?? 0), 0);
+      if (end !== seenEnd || source.retryingSince !== null) progressAt = now;
+      seenEnd = end;
+      if (now - progressAt > this.policy.softStallMs)
+        throw new EngineFault('DEMUX_FAILED', 'Media stopped arriving', {
+          retryable: true,
+        });
+      await waitForDelay(100, operation.controller.signal);
+    }
   }
 
   private async setRate(rate: number, invocation: InvocationAuthority): Promise<void> {
     this.ensureInvocationCurrent(invocation);
     this.clock.setRate(rate, this.services.now(), this.audioContext?.currentTime);
     this.state.playbackRate = rate;
-    await this.restartAtCurrentPosition(invocation);
+    if (this.state.phase === 'playing') await this.restartAtCurrentPosition(invocation);
+    else this.emitState();
   }
 
   private async restartAtCurrentPosition(invocation: InvocationAuthority): Promise<void> {
@@ -1006,7 +1304,82 @@ export class CanvasPlayerEngine implements PlayerEngine {
       preferredSubtitleTrackId: this.state.selectedSubtitleTrackId,
       signedAvOffsetMs: this.state.diagnostics.signedAvOffsetMs,
     };
+    if (
+      selection.qualityId === undefined &&
+      !isHls(session) &&
+      !isContinuous(session) &&
+      this.sameEndpoints(session, replacement) &&
+      (await this.switchAudioTrack(nextRequest, position, wasPlaying, invocation))
+    )
+      return;
     await this.loadInternal(nextRequest, undefined, true, true, invocation);
+  }
+
+  private sameEndpoints(current: PlaybackSession, next: PlaybackSession): boolean {
+    return (
+      current.streamKind === next.streamKind &&
+      current.endpoints.length === 1 &&
+      next.endpoints.length === 1 &&
+      current.endpoints[0]?.accessUrl === next.endpoints[0]?.accessUrl &&
+      current.endpoints[0]?.representationId !== undefined &&
+      current.endpoints[0].representationId === next.endpoints[0]?.representationId
+    );
+  }
+
+  private async switchAudioTrack(
+    request: PlayerLoadRequest,
+    position: number,
+    wasPlaying: boolean,
+    invocation: InvocationAuthority,
+  ): Promise<boolean> {
+    const old = this.operation;
+    const source = old.source;
+    const pipeline = source.pipeline;
+    const input = pipeline?.inputs?.[0];
+    const endpoint = request.session.endpoints[0];
+    if (
+      source.disposed ||
+      !(input instanceof Input) ||
+      !endpoint ||
+      !pipeline ||
+      source.buffers?.video?.error ||
+      source.buffers?.audio?.error
+    )
+      return false;
+    this.request = request;
+    this.session = request.session;
+    const operation = this.replaceOperation(undefined, invocation, true);
+    this.ensureInvocationCurrent(invocation);
+    this.closeBuffers(source);
+    await this.drainOperation(old);
+    this.ensureInvocationCurrent(invocation);
+    const audio = await this.chooseAudioTrack(
+      input,
+      request.session,
+      pipeline.videoTrack,
+      operation,
+      endpoint,
+    );
+    const next = {
+      ...pipeline,
+      audioTrack: audio.track,
+      actualAudioTrackId: audio.id,
+    };
+    operation.pipeline = next;
+    this.state.phase = 'loading';
+    this.state.positionSeconds = position;
+    this.clock.seek(position, this.services.now());
+    this.emitState();
+    this.ensureInvocationCurrent(invocation);
+    const metadata = await this.inspectTracks(next, operation, invocation);
+    if (metadata === null) return true;
+    this.ensureInvocationCurrent(invocation);
+    this.applyPipelineMetadata(next, metadata);
+    this.state.phase = wasPlaying ? 'ready' : 'paused';
+    this.emitState();
+    this.ensureInvocationCurrent(invocation);
+    if (wasPlaying) await this.play(invocation);
+    return true;
   }
 
   private async selectSubtitle(
@@ -1166,7 +1539,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.ensureInvocationCurrent(invocation);
       if (shouldResume) {
         this.state.phase = 'stalled';
-        await this.seek(position, undefined, invocation);
+        await this.seek(position, undefined, invocation, true);
       }
       return;
     }
@@ -1189,7 +1562,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
     this.ensureInvocationCurrent(invocation);
     this.reportDetached('recovery', 'hard', { reason, attempt }, operation);
     this.ensureInvocationCurrent(invocation);
-    await this.seek(position, shouldResume, invocation);
+    await this.seek(position, shouldResume, invocation, true);
   }
 
   private async openPipeline(
@@ -1207,6 +1580,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.ensureCurrent(operation);
       return pipeline;
     }
+    const source = operation.source;
     const inputs: Input[] = [];
     const create = async (endpoint: PlaybackEndpoint): Promise<Input> => {
       this.ensureCurrent(operation);
@@ -1236,7 +1610,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       } else {
         const rootUrl = endpointUrl(endpoint);
         if (isHls(session)) {
-          operation.hls.registerRoot(rootUrl, endpoint.route === 'direct');
+          source.hls.registerRoot(rootUrl, endpoint.route === 'direct');
         }
         const sourceOptions: ConstructorParameters<typeof UrlSource>[1] = {
           requestInit: {
@@ -1246,11 +1620,14 @@ export class CanvasPlayerEngine implements PlayerEngine {
           },
           maxCacheSize: this.policy.maxBufferedBytes,
           parallelism: 2,
-          // Transport retries belong to policyFetch, including HTTP failures.
-          getRetryDelay: () => null,
+          getRetryDelay: (_attempts, error) =>
+            this.canResumeDownload(error, source)
+              ? this.policy.segmentRetryBaseMs / 1000
+              : null,
           fetchFn: (fetchInput, init) =>
-            this.policyFetch(endpoint, fetchInput, init, session, operation),
+            this.policyFetch(endpoint, fetchInput, init, session, source),
           handleUnhandledError: (error) => {
+            if (source.superseded && isAbortError(error)) return;
             this.reportDetached(
               'error',
               'source-background-error',
@@ -1259,25 +1636,22 @@ export class CanvasPlayerEngine implements PlayerEngine {
             );
           },
         };
-        const source = isHls(session)
+        const mediaSource = isHls(session)
           ? new CustomPathedSource(rootUrl, async ({ path }) => {
-              this.ensureCurrent(operation);
-              const resource = operation.hls.getResource(path);
+              this.ensureSourceCurrent(source);
+              const resource = source.hls.getResource(path);
               if (!resource)
                 throw new EngineFault(
                   'HLS_MANIFEST_INVALID',
                   'HLS requested an unclassified child resource',
                 );
               if (['playlist', 'variant', 'rendition'].includes(resource.kind)) {
-                // Manifests are validated and bounded before being buffered.
-                // They are complete documents, not range-addressed video files.
-                // Each live refresh requests a fresh source through this handler.
                 const response = await this.policyFetch(
                   endpoint,
                   path,
                   sourceOptions.requestInit,
                   session,
-                  operation,
+                  source,
                 );
                 if (!response.ok)
                   throw new EngineFault(
@@ -1286,14 +1660,14 @@ export class CanvasPlayerEngine implements PlayerEngine {
                     { safeCause: `status=${String(response.status)}` },
                   );
                 const bytes = new Uint8Array(await response.arrayBuffer());
-                this.ensureCurrent(operation);
+                this.ensureSourceCurrent(source);
                 return new BufferSource(bytes);
               }
               return new UrlSource(path, sourceOptions);
             })
           : new UrlSource(rootUrl, sourceOptions);
         input = this.dependencies.createInput({
-          source,
+          source: mediaSource,
           formats: isHls(session) ? HLS_FORMATS : ALL_FORMATS,
           formatOptions: { hls: { offsetTimestampsByDateTime: false } },
         });
@@ -1408,7 +1782,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
             ? Math.max(
                 0,
                 normalizedEnd -
-                  (operation.hls.liveWindowDurationSeconds ?? normalizedEnd),
+                  (source.hls.liveWindowDurationSeconds ?? normalizedEnd),
               )
             : 0,
         seekableEnd: normalizedEnd,
@@ -1429,7 +1803,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
   ): Promise<number | null> {
     const metadata = await input.getDurationFromMetadata(tracks, { skipLiveWait: true });
     if (metadata !== null && Number.isFinite(metadata) && metadata > 0) return metadata;
-    // Live duration is its rolling window, never an end-of-stream scan.
     return session.isLive
       ? metadata
       : input.computeDuration(tracks, { skipLiveWait: true });
@@ -1582,6 +1955,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       metadata.codedWidth = width;
       metadata.codedHeight = height;
       if (!capability?.supported) {
+        this.state.diagnostics.videoCodec = codec;
         await this.requestCompatibility(
           'full',
           'Video codec is unsupported by this browser',
@@ -1601,12 +1975,18 @@ export class CanvasPlayerEngine implements PlayerEngine {
       const codec = await pipeline.audioTrack.getCodecParameterString();
       this.ensureCurrent(operation);
       metadata.audioCodec = codec;
-      if (!capability?.supported) {
+      const dolby =
+        config !== null &&
+        !capability?.supported &&
+        (await this.dependencies.canDecodeDolby(config));
+      this.ensureCurrent(operation);
+      if (!capability?.supported && !dolby) {
         const firstPacket = await this.dependencies
           .createPacketSink(pipeline.audioTrack)
           .getFirstPacket({ skipLiveWait: true });
         this.ensureCurrent(operation);
         if (!firstPacket || detectMpegAudioLayer(firstPacket.data) !== 2) {
+          this.state.diagnostics.audioCodec = codec;
           await this.requestCompatibility(
             'audio-only',
             'Audio codec is unsupported by this browser',
@@ -1638,7 +2018,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
 
   private async runVideo(
     track: InputVideoTrack,
-    timelineOrigin: number,
     start: number,
     operation: Operation,
   ): Promise<void> {
@@ -1655,9 +2034,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       },
     );
     operation.videoQueues.add(queue);
-    const rawStart =
-      timelineOrigin +
-      (this.state.isLive ? start - (this.state.seekableStartSeconds ?? 0) : start);
+    const packets = this.ensureBuffers(operation, start).video;
     let videoController: BoundedVideoDecoderController | null = null;
     const currentVideoController = (): BoundedVideoDecoderController | null =>
       videoController;
@@ -1683,6 +2060,13 @@ export class CanvasPlayerEngine implements PlayerEngine {
             updateVideoQueueDepth();
           },
           onFrame: (owned) => {
+            if (
+              operation.lastVideoTimestamp === null &&
+              owned.timestamp / 1_000_000 < start
+            ) {
+              owned.close();
+              return;
+            }
             liveFrames++;
             updateVideoQueueDepth();
             const sample = this.ownControlledVideoFrame(owned, operation, () => {
@@ -1702,29 +2086,16 @@ export class CanvasPlayerEngine implements PlayerEngine {
         videoController = controller;
         operation.videoDecoderControllers.add(controller);
         await controller.configure(config);
-        const sink = this.dependencies.createPacketSink(track);
-        const keyPacket =
-          (await sink.getKeyPacket(rawStart, {
-            skipLiveWait: false,
-            verifyKeyPackets: true,
-          })) ??
-          (await sink.getFirstKeyPacket({
-            skipLiveWait: false,
-            verifyKeyPackets: true,
-          }));
-        this.ensureCurrent(operation);
-        if (!keyPacket) {
+        if (packets === null) {
           queue.end();
           return;
         }
-        for await (const packet of sink.packets(keyPacket, undefined, {
-          skipLiveWait: false,
-          verifyKeyPackets: true,
-        })) {
+        for await (const packet of packets.read(start, operation.controller.signal)) {
           this.ensureCurrent(operation);
           while (
+            liveFrames > 0 &&
             liveFrames + controller.snapshot.acceptedSubmissions >=
-            this.policy.maxVideoFrames
+              this.policy.maxVideoFrames
           ) {
             await waitForDelay(1, operation.controller.signal);
             this.ensureCurrent(operation);
@@ -1758,23 +2129,28 @@ export class CanvasPlayerEngine implements PlayerEngine {
     void this.trackTask(operation, producer).catch(() => undefined);
     try {
       for (;;) {
-        const sample = await queue.shift(operation.controller.signal);
+        let sample = await queue.shift(operation.controller.signal);
         if (!sample) break;
+        let drawn = false;
         try {
           this.ensureCurrent(operation);
-          const mediaTimestamp = this.normalizeMediaTimestamp(
-            'video',
-            sample.timestamp,
-            timelineOrigin,
-            start,
-            operation,
-          );
+          let mediaTimestamp = sample.timestamp;
           this.handlePtsDiscontinuity(mediaTimestamp, start, operation);
-          // Decoder preroll is needed for reference frames, not presentation.
-          if (!this.state.isLive && mediaTimestamp < start) continue;
-          const due = await this.waitUntilVideoDue(mediaTimestamp, start, operation);
+          if (mediaTimestamp < start) continue;
+          let due = await this.waitUntilVideoDue(mediaTimestamp, start, operation);
           this.ensureCurrent(operation);
           const now = this.presentationNow();
+          for (;;) {
+            const next = queue.peek();
+            if (next === null || next.timestamp <= mediaTimestamp) break;
+            const nextDue = this.videoDueTime(next.timestamp, start, operation);
+            if (nextDue > now) break;
+            sample.close();
+            this.state.diagnostics.droppedFrames++;
+            sample = (await queue.shift(operation.controller.signal)) ?? next;
+            mediaTimestamp = sample.timestamp;
+            due = nextDue;
+          }
           const latenessMs = (now - due) * 1000;
           if (latenessMs > this.policy.lateFrameDropMs) {
             this.state.diagnostics.droppedFrames++;
@@ -1787,12 +2163,13 @@ export class CanvasPlayerEngine implements PlayerEngine {
               );
             continue;
           }
+          drawn = true;
           this.drawSample(sample);
           this.state.diagnostics.renderedFrames++;
           this.markPresentedProgress(mediaTimestamp, operation);
           operation.lastVideoTimestamp = mediaTimestamp;
         } finally {
-          sample.close();
+          if (!drawn) sample.close();
         }
       }
       await producer;
@@ -1801,9 +2178,8 @@ export class CanvasPlayerEngine implements PlayerEngine {
       operation.videoQueues.delete(queue);
       const controller = currentVideoController();
       if (controller !== null) {
-        // Frames stay owned until presentation drains; producer EOF alone must
-        // not close frames that are still waiting for their presentation time.
         operation.videoDecoderControllers.delete(controller);
+        this.renderer.retainPicture();
         controller.close();
       }
       if (this.isCurrent(operation)) this.state.diagnostics.videoQueueDepth = 0;
@@ -1816,22 +2192,16 @@ export class CanvasPlayerEngine implements PlayerEngine {
     operation: Operation,
   ): Promise<number> {
     for (;;) {
+      await this.pacer.next(operation.controller.signal);
       this.ensureCurrent(operation);
       if (
         operation.pipeline?.audioTrack &&
         !operation.audioEnded &&
         (!this.clock.isAudioAnchored ||
           (this.audioContext && operation.nextAudioTime <= this.audioContext.currentTime))
-      ) {
-        await waitForDelay(25, operation.controller.signal);
+      )
         continue;
-      }
-      // Audio startup/underruns can change this base while a frame is waiting.
-      // Recompute on every wake, including the value used for late-frame drops.
-      let due =
-        operation.basePresentationTime +
-        (mediaTimestamp - start) / this.state.playbackRate +
-        presentationDelaySeconds('video', this.state.diagnostics.signedAvOffsetMs);
+      let due = this.videoDueTime(mediaTimestamp, start, operation);
       if (
         !operation.pipeline?.audioTrack &&
         operation.lastVideoTimestamp === null &&
@@ -1842,13 +2212,20 @@ export class CanvasPlayerEngine implements PlayerEngine {
         this.clock.seek(mediaTimestamp, this.services.now());
         due = this.presentationNow();
       }
-      const delayMs = (due - this.presentationNow()) * 1000;
-      if (delayMs <= 0) return due;
-      await waitForDelay(
-        Math.min(delayMs, 25, this.policy.decodeLookaheadMs),
-        operation.controller.signal,
-      );
+      if (due <= this.presentationNow() + this.pacer.refreshSeconds / 2) return due;
     }
+  }
+
+  private videoDueTime(
+    mediaTimestamp: number,
+    start: number,
+    operation: Operation,
+  ): number {
+    return (
+      operation.basePresentationTime +
+      (mediaTimestamp - start) / this.state.playbackRate +
+      presentationDelaySeconds('video', this.state.diagnostics.signedAvOffsetMs)
+    );
   }
 
   private handlePtsDiscontinuity(
@@ -1871,26 +2248,25 @@ export class CanvasPlayerEngine implements PlayerEngine {
     rawTimestamp: number,
     timelineOrigin: number,
     start: number,
-    operation: Operation,
+    source: MediaSource,
   ): number {
     const rawMediaTimestamp = rawTimestamp - timelineOrigin;
     if (!this.state.isLive) return rawMediaTimestamp;
-    operation.liveTimelineOffset ??= start - rawMediaTimestamp;
-    let offset = operation.trackTimelineOffset[kind] ?? operation.liveTimelineOffset;
-    const previousRaw = operation.lastRawTimestamp[kind];
+    source.liveTimelineOffset ??= start - rawMediaTimestamp;
+    let offset = source.trackTimelineOffset[kind] ?? source.liveTimelineOffset;
+    const previousRaw = source.lastRawTimestamp[kind];
     if (
       previousRaw !== null &&
       (previousRaw - rawMediaTimestamp) * 1000 > this.policy.ptsDiscontinuityMs
     )
       offset += previousRaw - rawMediaTimestamp;
-    operation.lastRawTimestamp[kind] = rawMediaTimestamp;
-    operation.trackTimelineOffset[kind] = offset;
+    source.lastRawTimestamp[kind] = rawMediaTimestamp;
+    source.trackTimelineOffset[kind] = offset;
     return rawMediaTimestamp + offset;
   }
 
   private async runAudio(
     track: InputAudioTrack,
-    timelineOrigin: number,
     start: number,
     operation: Operation,
   ): Promise<void> {
@@ -1900,42 +2276,71 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.emit({ type: 'audio-unlock-required' });
       return;
     }
+    const packets = this.ensureBuffers(operation, start).audio;
+    if (packets === null) return;
     const config = await track.getDecoderConfig();
     this.ensureCurrent(operation);
     const native = config
       ? (await probeTrackDecoderCapability(config, 'audio')).supported
       : false;
     this.ensureCurrent(operation);
-    const packetSink = this.dependencies.createPacketSink(track);
-    const rawStart =
-      timelineOrigin +
-      (this.state.isLive ? start - (this.state.seekableStartSeconds ?? 0) : start);
-    const firstPacket =
-      (await packetSink.getPacket(rawStart, { skipLiveWait: true })) ??
-      (await packetSink.getFirstPacket({ skipLiveWait: true }));
+    const { signal } = operation.controller;
+    let layer: number | null = null;
+    for await (const packet of packets.read(start, signal)) {
+      layer = detectMpegAudioLayer(packet.data);
+      break;
+    }
+    if (this.session?.streamKind === 'direct-file') await this.smoothStart(operation, start);
     this.ensureCurrent(operation);
-    const layer = firstPacket ? detectMpegAudioLayer(firstPacket.data) : null;
-    if (!native || layer === 2) {
-      if (layer !== 2)
-        throw new EngineFault('DECODE_FAILED', 'Audio decoder is unsupported');
-      await this.runMp2Audio(track, timelineOrigin, start, operation, firstPacket);
+    if (layer === 2) {
+      await this.runMp2Audio(packets, start, operation);
       return;
     }
-    const sink = this.dependencies.createAudioSink(track);
-    for await (const wrapped of sink.buffers(rawStart, undefined, {
-      skipLiveWait: false,
-    })) {
+    if (!native && config !== null && (await this.dependencies.canDecodeDolby(config))) {
+      this.ensureCurrent(operation);
+      await this.scheduleChunks(
+        this.dependencies.decodeDolby(packets.read(start, signal), config, signal),
+        start,
+        operation,
+      );
+      return;
+    }
+    if (!native || config === null)
+      throw new EngineFault('DECODE_FAILED', 'Audio decoder is unsupported');
+    const chunks = this.dependencies.decodeAudio(
+      (position) => packets.read(position, signal),
+      start,
+      config,
+      signal,
+    );
+    await this.scheduleChunks(chunks, start, operation);
+  }
+
+  private async smoothStart(operation: Operation, start: number): Promise<void> {
+    const buffers = this.ensureBuffers(operation, start);
+    const seconds = SMOOTH_START_SECONDS * Math.max(1, this.state.playbackRate);
+    for (const buffer of [buffers.video, buffers.audio])
+      while (
+        buffer !== null &&
+        !buffer.ended &&
+        buffer.error === null &&
+        buffer.aheadOf(start) < seconds
+      )
+        await buffer.changed(operation.controller.signal);
+  }
+
+  private async scheduleChunks(
+    chunks: AsyncIterable<DecodedAudioChunk>,
+    start: number,
+    operation: Operation,
+  ): Promise<void> {
+    for await (const chunk of stretchAudio(chunks, this.state.playbackRate)) {
       this.ensureCurrent(operation);
       await this.waitForAudioCapacity(operation);
-      this.scheduleAudioBuffer(
-        wrapped.buffer,
-        this.normalizeMediaTimestamp(
-          'audio',
-          wrapped.timestamp,
-          timelineOrigin,
-          start,
-          operation,
-        ),
+      this.schedulePcm(
+        chunk.channels,
+        chunk.sampleRate,
+        chunk.timestampSeconds,
         start,
         operation,
       );
@@ -1943,73 +2348,74 @@ export class CanvasPlayerEngine implements PlayerEngine {
   }
 
   private async runMp2Audio(
-    track: InputAudioTrack,
-    timelineOrigin: number,
+    packets: PacketBuffer,
     start: number,
     operation: Operation,
-    knownFirstPacket?: Awaited<ReturnType<EncodedPacketSink['getFirstPacket']>>,
   ): Promise<void> {
-    const sink = this.dependencies.createPacketSink(track);
     const decoder = this.dependencies.createMp2Decoder();
     operation.mp2Decoders.add(decoder);
     try {
       await this.awaitOperation(operation, () => decoder.ready());
       this.ensureCurrent(operation);
-      const rawStart =
-        timelineOrigin +
-        (this.state.isLive ? start - (this.state.seekableStartSeconds ?? 0) : start);
-      const packet =
-        knownFirstPacket ??
-        (await sink.getPacket(rawStart, { skipLiveWait: true })) ??
-        (await sink.getFirstPacket({ skipLiveWait: true }));
-      this.ensureCurrent(operation);
-      if (!packet || detectMpegAudioLayer(packet.data) !== 2)
-        throw new EngineFault('DECODE_FAILED', 'Stream is not aligned MPEG Layer II');
-      for await (const encoded of sink.packets(packet, undefined, {
-        skipLiveWait: false,
-      })) {
-        this.ensureCurrent(operation);
-        if (detectMpegAudioLayer(encoded.data) !== 2)
-          throw new EngineFault(
-            'DECODE_FAILED',
-            'MPEG audio layer changed within stream',
-          );
-        await this.waitForAudioCapacity(operation);
-        const pcm = await this.awaitOperation(operation, () =>
-          decoder.decode(encoded.data),
-        );
-        this.ensureCurrent(operation);
-        if (!pcm.samplesDecoded) continue;
-        const context = this.audioContext;
-        if (!isAudioContextRunning(context))
-          throw new EngineFault('AUDIO_LOCKED', 'Audio output became unavailable', {
-            retryable: true,
-          });
-        const buffer = context.createBuffer(
-          pcm.channelData.length,
-          pcm.samplesDecoded,
-          pcm.sampleRate,
-        );
-        pcm.channelData.forEach((channel, index) => {
-          buffer.copyToChannel(new Float32Array(channel), index);
-        });
-        this.scheduleAudioBuffer(
-          buffer,
-          this.normalizeMediaTimestamp(
-            'audio',
-            encoded.timestamp,
-            timelineOrigin,
-            start,
-            operation,
-          ),
-          start,
-          operation,
-        );
-      }
+      await this.scheduleChunks(
+        this.decodeMp2(decoder, packets, start, operation),
+        start,
+        operation,
+      );
     } finally {
       await this.disposeMp2Decoder(decoder);
       operation.mp2Decoders.delete(decoder);
     }
+  }
+
+  private async *decodeMp2(
+    decoder: Mp2Decoder,
+    packets: PacketBuffer,
+    start: number,
+    operation: Operation,
+  ): AsyncGenerator<DecodedAudioChunk> {
+    for await (const encoded of packets.read(start, operation.controller.signal)) {
+      this.ensureCurrent(operation);
+      if (detectMpegAudioLayer(encoded.data) !== 2)
+        throw new EngineFault(
+          'DECODE_FAILED',
+          'MPEG audio layer changed within stream',
+        );
+      const pcm = await this.awaitOperation(operation, () =>
+        decoder.decode(encoded.data.slice()),
+      );
+      this.ensureCurrent(operation);
+      if (!pcm.samplesDecoded) continue;
+      yield {
+        timestampSeconds: encoded.timestamp,
+        durationSeconds: pcm.samplesDecoded / pcm.sampleRate,
+        sampleRate: pcm.sampleRate,
+        channels: pcm.channelData.map((channel) =>
+          channel.subarray(0, pcm.samplesDecoded),
+        ),
+      };
+    }
+  }
+
+  private schedulePcm(
+    channels: Float32Array[],
+    sampleRate: number,
+    mediaTimestamp: number,
+    start: number,
+    operation: Operation,
+  ): void {
+    const context = this.audioContext;
+    if (!isAudioContextRunning(context))
+      throw new EngineFault('AUDIO_LOCKED', 'Audio output became unavailable', {
+        retryable: true,
+      });
+    const frames = channels[0]?.length ?? 0;
+    if (frames === 0) return;
+    const buffer = context.createBuffer(channels.length, frames, sampleRate);
+    channels.forEach((channel, index) => {
+      buffer.copyToChannel(new Float32Array(channel), index);
+    });
+    this.scheduleAudioBuffer(buffer, mediaTimestamp, start, operation);
   }
 
   private scheduleAudioBuffer(
@@ -2024,7 +2430,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
     this.ensureCurrent(operation);
     operation.audioNodes.add(source);
     source.buffer = buffer;
-    source.playbackRate.value = this.state.playbackRate;
     source.connect(this.ensureGain(operation));
     this.ensureCurrent(operation);
     const ideal =
@@ -2041,8 +2446,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
       (operation.nextAudioTime <= context.currentTime &&
         (scheduleAt - ideal) * 1000 > this.policy.lateFrameDropMs)
     ) {
-      // Audio startup and an underrun can schedule later than the provisional
-      // timeline. Video must follow that actual audio anchor after reopening.
       operation.basePresentationTime =
         scheduleAt -
         (mediaTimestamp - start) / this.state.playbackRate -
@@ -2052,12 +2455,11 @@ export class CanvasPlayerEngine implements PlayerEngine {
     }
     source.start(scheduleAt);
     this.ensureCurrent(operation);
-    operation.nextAudioTime = scheduleAt + buffer.duration / this.state.playbackRate;
+    operation.nextAudioTime = scheduleAt + buffer.duration;
     source.onended = (): void => {
       try {
         source.disconnect();
       } catch {
-        // Browser nodes may already be disconnected during reset.
       }
       operation.audioNodes.delete(source);
       if (this.isCurrent(operation)) {
@@ -2083,32 +2485,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.ensureCurrent(operation);
       await waitForDelay(25, operation.controller.signal);
     }
-  }
-
-  private ownVideoFrame(
-    frame: VideoFrame,
-    operation: Operation,
-    onClose: () => void,
-  ): OwnedVideoSample {
-    let closed = false;
-    const sample: OwnedVideoSample = {
-      timestamp: frame.timestamp / 1_000_000,
-      displayWidth: frame.displayWidth,
-      displayHeight: frame.displayHeight,
-      draw: (context, x, y, width, height) => {
-        if (closed) throw new EngineFault('DECODE_FAILED', 'Video frame is closed');
-        context.drawImage(frame, x, y, width, height);
-      },
-      close: () => {
-        if (closed) return;
-        closed = true;
-        frame.close();
-        operation.videoFrames.delete(sample);
-        onClose();
-      },
-    };
-    operation.videoFrames.add(sample);
-    return sample;
   }
 
   private ownControlledVideoFrame(
@@ -2174,11 +2550,11 @@ export class CanvasPlayerEngine implements PlayerEngine {
     input: string | URL | Request,
     init: RequestInit | undefined,
     session: PlaybackSession,
-    operation: Operation,
+    source: MediaSource,
   ): Promise<Response> {
-    this.ensureCurrent(operation);
+    this.ensureSourceCurrent(source);
     const url = normalizedUrl(input);
-    const resource = operation.hls.getResource(url);
+    const resource = source.hls.getResource(url);
     if (isHls(session) && !resource) {
       throw new EngineFault(
         'HLS_MANIFEST_INVALID',
@@ -2189,10 +2565,19 @@ export class CanvasPlayerEngine implements PlayerEngine {
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
     if (resource && ['playlist', 'variant', 'rendition'].includes(resource.kind)) {
-      // UrlSource probes with Range even for playlists. The broker deliberately
-      // rewrites complete bounded manifests, so playlist byte ranges are invalid.
       headers.delete('range');
     }
+    const download = new AbortController();
+    if (!isHls(session)) {
+      source.downloads.add(download);
+      init?.signal?.addEventListener('abort', () => source.downloads.delete(download), {
+        once: true,
+      });
+    }
+    const timeoutMs =
+      endpoint.route === 'secure-proxy'
+        ? this.policy.startupTimeoutMs.provider
+        : this.policy.directProbeTimeoutMs;
     const response = await this.fetchResourceWithRetry(
       input,
       {
@@ -2201,15 +2586,13 @@ export class CanvasPlayerEngine implements PlayerEngine {
         credentials: credentialsFor(endpoint),
         redirect: 'error',
         referrerPolicy: 'no-referrer',
+        signal: AbortSignal.any([download.signal, ...(init?.signal ? [init.signal] : [])]),
       },
-      operation,
-      // The short trusted-direct probe deadline must not interrupt a provider
-      // preparing the next segment of a Plex transcode or YouTube stream.
-      endpoint.route === 'secure-proxy'
-        ? this.policy.startupTimeoutMs.provider
-        : this.policy.directProbeTimeoutMs,
+      source,
+      timeoutMs,
     );
-    this.ensureCurrent(operation);
+    if (response.status !== 206) source.downloads.delete(download);
+    this.ensureSourceCurrent(source);
     if (!response.ok) {
       if (resource?.kind === 'key')
         throw new EngineFault('HLS_KEY_FAILED', 'HLS AES-128 key request failed', {
@@ -2228,48 +2611,98 @@ export class CanvasPlayerEngine implements PlayerEngine {
       void response.body?.cancel().catch(() => undefined);
       throw new EngineFault('DEMUX_FAILED', 'Media representation changed');
     }
+    const media = resource === undefined || ['segment', 'map'].includes(resource.kind);
+    const resumable =
+      media && response.status === 200 && !isContinuous(session)
+        ? resumableResponse(response, {
+            canResume: (error) => this.canResumeDownload(error, source),
+            reopen: (offset) => {
+              const resumeHeaders = new Headers(headers);
+              resumeHeaders.set('range', `bytes=${String(offset)}-`);
+              return this.fetchResourceWithRetry(
+                input,
+                {
+                  ...init,
+                  headers: resumeHeaders,
+                  credentials: credentialsFor(endpoint),
+                  redirect: 'error',
+                  referrerPolicy: 'no-referrer',
+                },
+                source,
+                timeoutMs,
+              );
+            },
+          })
+        : response;
     return isHls(session)
-      ? operation.hls.validateResponse(response, url, resource)
-      : response;
+      ? source.hls.validateResponse(resumable, url, resource)
+      : resumable;
   }
 
   private async fetchResourceWithRetry(
     input: string | URL | Request,
     init: RequestInit,
-    operation: Operation,
+    source: MediaSource,
     timeoutMs: number,
   ): Promise<Response> {
     const signal = AbortSignal.any([
-      operation.controller.signal,
+      source.controller.signal,
       ...(init.signal ? [init.signal] : []),
     ]);
     for (let attempt = 0; ; attempt++) {
-      this.ensureCurrent(operation);
+      this.ensureSourceCurrent(source);
       signal.throwIfAborted();
+      const exhausted = (): boolean =>
+        attempt + 1 >= this.policy.segmentAttempts && !this.canWaitForNetwork(source);
       try {
-        const response = await this.fetchWithTimeout(input, init, operation, timeoutMs);
-        if (
-          ![408, 429, 500, 502, 503, 504].includes(response.status) ||
-          attempt + 1 >= this.policy.segmentAttempts
-        )
+        const response = await this.fetchWithTimeout(
+          input,
+          init,
+          source.controller.signal,
+          timeoutMs,
+        );
+        if (![408, 429, 500, 502, 503, 504].includes(response.status) || exhausted()) {
+          source.retryingSince = null;
           return response;
+        }
         await response.body?.cancel().catch(() => undefined);
       } catch (error) {
-        if (
-          signal.aborted ||
-          attempt + 1 >= this.policy.segmentAttempts ||
-          !(
-            error instanceof TypeError ||
-            (error instanceof EngineFault && error.retryable)
-          )
-        )
+        const retryable =
+          error instanceof TypeError || (error instanceof EngineFault && error.retryable);
+        if (signal.aborted || !retryable || exhausted()) {
+          source.retryingSince = null;
+          if (typeof error === 'object' && error !== null) this.exhaustedErrors.add(error);
           throw error;
+        }
       }
-      this.ensureCurrent(operation);
+      this.ensureSourceCurrent(source);
       signal.throwIfAborted();
+      source.retryingSince ??= this.services.now();
       this.state.diagnostics.retryCount++;
-      await waitForDelay(this.policy.segmentRetryBaseMs * 2 ** attempt, signal);
+      await waitForDelay(
+        Math.min(MAX_RETRY_DELAY_MS, this.policy.segmentRetryBaseMs * 2 ** attempt),
+        signal,
+      );
     }
+  }
+
+  private canWaitForNetwork(source: MediaSource): boolean {
+    return (
+      source.buffers !== null &&
+      (source.retryingSince === null ||
+        this.services.now() - source.retryingSince < this.policy.networkPatienceMs)
+    );
+  }
+
+  private canResumeDownload(error: unknown, source: MediaSource): boolean {
+    return (
+      !source.disposed &&
+      !source.controller.signal.aborted &&
+      !(source.superseded && isAbortError(error)) &&
+      !(error instanceof EngineFault) &&
+      !(typeof error === 'object' && error !== null && this.exhaustedErrors.has(error)) &&
+      this.canWaitForNetwork(source)
+    );
   }
 
   private fetchEndpoint(
@@ -2284,7 +2717,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
         referrerPolicy: 'no-referrer',
         headers: { Accept: endpoint.mimeType ?? '*/*' },
       },
-      operation,
+      operation.source.controller.signal,
       this.policy.directProbeTimeoutMs,
     );
   }
@@ -2307,7 +2740,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
           referrerPolicy: 'no-referrer',
           headers,
         },
-        operation,
+        operation.source.controller.signal,
         this.policy.directProbeTimeoutMs,
       );
       if (!response.ok || response.url === '') {
@@ -2338,16 +2771,13 @@ export class CanvasPlayerEngine implements PlayerEngine {
   private async fetchWithTimeout(
     input: string | URL | Request,
     init: RequestInit,
-    operation: Operation,
+    ownerSignal: AbortSignal,
     timeoutMs: number,
   ): Promise<Response> {
     const controller = new AbortController();
-    // Fetch resolves at the headers, but its signal also owns the response body.
-    // Keep worker/operation cancellation connected after that point: UrlSource
-    // aborts finished range workers to release their open-ended HTTP streams.
     const signal = AbortSignal.any([
       controller.signal,
-      operation.controller.signal,
+      ownerSignal,
       ...(init.signal ? [init.signal] : []),
     ]);
     const timer = setTimeout(() => {
@@ -2435,8 +2865,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
     try {
       const initial = await readWindow();
       if (!initial.live || initial.refreshMs === null) return;
-      // Initial cues settle startup/selection. Refresh is operation-owned work,
-      // not an infinite await that holds the load or subtitle command open.
       refreshing = true;
       const refresh = async (): Promise<void> => {
         let window = initial;
@@ -2486,6 +2914,21 @@ export class CanvasPlayerEngine implements PlayerEngine {
         ? Math.max(0, this.operation.nextAudioTime - this.audioContext.currentTime)
         : 0;
     }
+    const buffers = [
+      this.operation.source.buffers?.video,
+      this.operation.source.buffers?.audio,
+    ].filter((buffer) => buffer !== null && buffer !== undefined);
+    const position = this.state.positionSeconds;
+    const ahead = buffers
+      .filter((buffer) => !buffer.ended || buffers.every((other) => other.ended))
+      .map((buffer) => buffer.aheadOf(position));
+    const behind = buffers.map((buffer) =>
+      Math.max(0, position - (buffer.start ?? position)),
+    );
+    this.state.diagnostics.bufferedAheadSeconds = ahead.length ? Math.min(...ahead) : 0;
+    this.state.diagnostics.bufferedBehindSeconds = behind.length
+      ? Math.min(...behind)
+      : 0;
   }
 
   private markPresentedProgress(mediaTimestamp: number, operation: Operation): void {
@@ -2509,6 +2952,9 @@ export class CanvasPlayerEngine implements PlayerEngine {
           return;
         }
         this.updatePosition();
+        const { buffers } = operation.source;
+        buffers?.video?.setPlayhead(this.state.positionSeconds);
+        buffers?.audio?.setPlayhead(this.state.positionSeconds);
         if (
           !this.state.isLive &&
           this.state.durationSeconds !== null &&
@@ -2516,6 +2962,10 @@ export class CanvasPlayerEngine implements PlayerEngine {
           this.state.diagnostics.audioQueueSeconds <= 0.05
         ) {
           this.finishNaturalEnd(operation);
+          return;
+        }
+        if (this.isStarved(operation)) {
+          void this.rebuffer(operation);
           return;
         }
         const now = this.services.now();
@@ -2609,7 +3059,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
         this.state.seekableEndSeconds = normalizedEnd;
         this.state.seekableStartSeconds = Math.max(
           0,
-          normalizedEnd - (operation.hls.liveWindowDurationSeconds ?? normalizedEnd),
+          normalizedEnd - (operation.source.hls.liveWindowDurationSeconds ?? normalizedEnd),
         );
       }
       this.state.positionSeconds = this.clampToSeekWindow(this.state.positionSeconds);
@@ -2692,7 +3142,22 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.state.diagnostics.hardRecoveryCount < this.policy.maxHardRecoveries &&
       operation.pipeline
     ) {
-      await this.recover(true, safeReason, operation, failureInvocation);
+      try {
+        await this.recover(true, safeReason, operation, failureInvocation);
+      } catch (recoveryError) {
+        const current = failureInvocation.operation;
+        if (
+          this.isInvocationAuthoritative(failureInvocation) &&
+          !this.isCancellation(recoveryError, current)
+        )
+          await this.handlePlaybackFailure(
+            recoveryError,
+            'recovery',
+            current,
+            failureInvocation,
+          );
+        else throw recoveryError;
+      }
       return;
     }
     await this.fail(
@@ -2764,29 +3229,51 @@ export class CanvasPlayerEngine implements PlayerEngine {
     return session.generationId;
   }
 
-  private createOperation(generation: number): Operation {
+  private createSource(): MediaSource {
     return {
-      generation,
+      owner: null,
       controller: new AbortController(),
       inputs: new Set(),
+      hls: new HlsResources(this.policy, () => this.session?.isLive === true),
+      pipeline: null,
+      buffers: null,
+      liveTimelineOffset: null,
+      lastRawTimestamp: { audio: null, video: null },
+      trackTimelineOffset: { audio: null, video: null },
+      retryingSince: null,
+      downloads: new Set(),
+      superseded: false,
+      disposed: false,
+    };
+  }
+
+  private createOperation(
+    generation: number,
+    source: MediaSource = this.createSource(),
+  ): Operation {
+    const operation: Operation = {
+      generation,
+      controller: new AbortController(),
+      source,
       videoDecoders: new Set(),
       videoDecoderControllers: new Set(),
       videoFrames: new Set(),
       videoQueues: new Set(),
       mp2Decoders: new Set(),
       tasks: new Set(),
-      hls: new HlsResources(this.policy, () => this.session?.isLive === true),
       timers: new Set(),
-      pipeline: null,
+      get pipeline() {
+        return source.pipeline;
+      },
+      set pipeline(value) {
+        source.pipeline = value;
+      },
       outerSignal: null,
       outerAbort: null,
       subtitleController: null,
       subtitleEpoch: 0,
       recoveryTask: null,
-      liveTimelineOffset: null,
       liveRefreshStarted: false,
-      lastRawTimestamp: { audio: null, video: null },
-      trackTimelineOffset: { audio: null, video: null },
       authorityVersions: {
         generation: 0,
         selection: 0,
@@ -2804,14 +3291,54 @@ export class CanvasPlayerEngine implements PlayerEngine {
       terminalError: false,
       disposed: false,
     };
+    source.owner = operation;
+    operation.controller.signal.addEventListener(
+      'abort',
+      () => {
+        if (source.owner === operation)
+          source.controller.abort(operation.controller.signal.reason);
+      },
+      { once: true },
+    );
+    return operation;
+  }
+
+  private disposeSource(source: MediaSource): void {
+    if (source.disposed) return;
+    source.disposed = true;
+    source.controller.abort(abortError());
+    this.closeBuffers(source);
+    for (const input of source.inputs) this.disposeInput(input);
+    source.inputs.clear();
+    source.pipeline = null;
+  }
+
+  private supersedeDownloads(source: MediaSource): void {
+    if (source.downloads.size === 0) return;
+    source.superseded = true;
+    for (const download of source.downloads) download.abort(abortError());
+    source.downloads.clear();
+  }
+
+  private closeBuffers(source: MediaSource): void {
+    const buffers = source.buffers;
+    source.buffers = null;
+    if (buffers === null) return;
+    buffers.controller.abort(abortError());
+    buffers.video?.close();
+    buffers.audio?.close();
   }
 
   private replaceOperation(
     outerSignal: AbortSignal | undefined,
     invocation?: InvocationAuthority,
+    keepSource = false,
   ): Operation {
     const old = this.operation;
-    const operation = this.createOperation(old.generation + 1);
+    const operation = this.createOperation(
+      old.generation + 1,
+      keepSource && !old.source.disposed ? old.source : undefined,
+    );
     this.operation = operation;
     if (invocation) this.transferInvocation(invocation, operation);
     this.abortOperation(old);
@@ -2838,8 +3365,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
   ): void {
     if (operation.disposed) return;
     operation.disposed = true;
-    // Abort public invocations first: their linked parent abort is generic and
-    // AbortSignal.reason cannot be replaced once it has been observed.
     for (const invocation of [...operation.invocations.values()])
       invocation.controller.abort(invocationReason);
     operation.invocations.clear();
@@ -2851,13 +3376,12 @@ export class CanvasPlayerEngine implements PlayerEngine {
     operation.outerAbort = null;
     for (const timer of operation.timers) clearInterval(timer);
     operation.timers.clear();
-    for (const input of operation.inputs) this.disposeInput(input);
-    operation.inputs.clear();
+    if (operation.source.owner === operation) this.disposeSource(operation.source);
+    this.renderer.retainPicture();
     for (const decoder of operation.videoDecoders) {
       try {
         if (decoder.state !== 'closed') decoder.close();
       } catch {
-        // Continue releasing the rest of the exact operation.
       }
     }
     operation.videoDecoders.clear();
@@ -2871,21 +3395,17 @@ export class CanvasPlayerEngine implements PlayerEngine {
       try {
         decoder.forceTerminate();
       } catch {
-        // Finish sibling cleanup. The active MP2 task retains retry ownership.
       }
     }
     operation.mp2Decoders.clear();
-    operation.pipeline = null;
     for (const node of operation.audioNodes) {
       try {
         node.stop();
       } catch {
-        // Audio node already ended.
       }
       try {
         node.disconnect();
       } catch {
-        // Audio node already disconnected.
       }
     }
     operation.audioNodes.clear();
@@ -2893,7 +3413,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
       try {
         operation.gain.disconnect();
       } catch {
-        // Gain already disconnected.
       }
       operation.gain = null;
     }
@@ -2994,7 +3513,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
       this.disposeInput(input);
       throw abortError();
     }
-    operation.inputs.add(input);
+    operation.source.inputs.add(input);
   }
 
   private disposeInput(input: DisposableInput): void {
@@ -3004,7 +3523,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
     try {
       input.dispose();
     } catch {
-      // Disposal is terminal and must not prevent sibling resource cleanup.
     }
   }
 
@@ -3123,6 +3641,11 @@ export class CanvasPlayerEngine implements PlayerEngine {
     return new EngineFault('STALE_OPERATION', 'Player invocation was superseded', {
       safeCause: `invocation=${String(invocation.id)}`,
     });
+  }
+
+  private ensureSourceCurrent(source: MediaSource): void {
+    if (source.disposed || source.controller.signal.aborted || this.destroyed)
+      throw abortError('Stale media source');
   }
 
   private ensureCurrent(operation: Operation): void {
@@ -3292,8 +3815,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
         cause: safePublicText(fault.safeCause ?? ''),
       },
     };
-    // Revoke A before any resource callback can reenter. Cleanup below touches only
-    // resources tagged to A; publication resumes only while A still owns state.
     const stillOwnsTerminal = (): boolean =>
       operation === this.operation && !this.destroyed;
     this.abortOperation(operation, fault);
@@ -3306,7 +3827,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
       const report = this.services.reportDiagnostic(diagnostic);
       void report.catch(() => undefined);
     } catch {
-      // Diagnostics are detached and cannot compromise terminal cleanup.
     }
     return Promise.resolve();
   }
@@ -3346,7 +3866,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
       const report = this.services.reportDiagnostic(event);
       void report.catch(() => undefined);
     } catch {
-      // Detached diagnostics never control playback.
     }
   }
 
@@ -3359,8 +3878,6 @@ export class CanvasPlayerEngine implements PlayerEngine {
   private playheadAudioTime(): number | undefined {
     const context = this.audioContext;
     if (!context) return undefined;
-    // A running AudioContext also advances through silence. Do not seek past
-    // unreceived media when the stream's bounded audio queue has run dry.
     return this.operation.pipeline?.audioTrack &&
       !this.operation.audioEnded &&
       this.clock.isAudioAnchored
@@ -3412,6 +3929,8 @@ export class CanvasPlayerEngine implements PlayerEngine {
         droppedFrames: 0,
         videoQueueDepth: 0,
         audioQueueSeconds: 0,
+        bufferedAheadSeconds: 0,
+        bufferedBehindSeconds: 0,
         audioContextState: audioContextState(this.audioContext),
         signedAvOffsetMs: 0,
         measuredAvDriftMs: null,

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { ArrowLeft, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import { Busy, ConnectorLogo, Empty } from "./components";
 import GlobalSearch from "./GlobalSearch";
 import type { Connection, Library, MediaItem, Starred } from "./types";
@@ -14,7 +14,7 @@ export default function RemoteLibrary({
   onOpen,
   onFavorite,
   onStar,
-  onControls,
+  mode = "library",
   onClearQueue,
   onRemoveQueue,
 }: {
@@ -24,7 +24,7 @@ export default function RemoteLibrary({
   onOpen: (item: MediaItem) => void;
   onFavorite: (item: MediaItem) => void;
   onStar: (value: Starred) => void;
-  onControls?: () => void;
+  mode?: "library" | "search";
   onClearQueue: () => void;
   onRemoveQueue: (item: MediaItem) => void;
 }) {
@@ -53,20 +53,9 @@ export default function RemoteLibrary({
     } else onOpen(item);
   };
   return (
-    <section className="remote-library" aria-label="Screen library">
-      <div className="remote-library-heading">
-        <div>
-          <span className="eyebrow">PLAY ON YOUR SCREEN</span>
-          <h1>Find your next watch.</h1>
-        </div>
-        {onControls && (
-          <button className="button ghost small" onClick={onControls}>
-            <SlidersHorizontal size={18} />
-            Controls
-          </button>
-        )}
-      </div>
-      <form
+    <section className="remote-library" aria-label={mode === "search" ? "Search the screen's library" : "Screen library"}>
+      <h1 className="ph-h1">{mode === "search" ? "Search" : "Library"}</h1>
+      {mode === "search" && <form
         className="inline-search"
         onSubmit={(e) => {
           e.preventDefault();
@@ -84,8 +73,8 @@ export default function RemoteLibrary({
           }}
         />
         <button className="button ghost small">Search</button>
-      </form>
-      <nav
+      </form>}
+      {mode === "library" && <nav
         className="remote-source-buttons"
         aria-label="Screen content sources"
       >
@@ -109,7 +98,7 @@ export default function RemoteLibrary({
             </span>
           </button>
         ))}
-      </nav>
+      </nav>}
       <Suspense fallback={<Busy label="Loading your library…" />}>
         {query ? (
           <GlobalSearch
@@ -126,6 +115,8 @@ export default function RemoteLibrary({
               setSearch("");
             }}
           />
+        ) : mode === "search" && !parent && !channel ? (
+          <p className="ph-lead">Search every connected library, then pick a title to play it on the car.</p>
         ) : source?.type === "youtube" ? (
           <YouTube
             key={`${source.id}:${channel?.id || ""}`}

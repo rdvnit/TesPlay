@@ -62,7 +62,8 @@ test('fresh phone redeems a single-use QR without credentials, inherits the scre
   assert.equal((await phone('/api/remote/pair',{})).status,403);
   assert.equal((await phone('/api/profiles',{name:'Unauthorized'})).status,403);
   assert.equal((await phone('/api/library/state')).status,200);
-  assert.equal((await phone('/api/remote/state?roomId='+qr.roomId)).status,200);
+  const remoteState=await phone('/api/remote/state?roomId='+qr.roomId);
+  assert.equal(remoteState.status,200);assert.match(remoteState.data.screenName,/ on /,'QR guests see which screen they control');
   const abort=new AbortController();t.after(()=>abort.abort());
   const stream=await fetch(f.base+'/api/remote/events?roomId='+qr.roomId,{headers:{cookie:f.host.cookie()},signal:abort.signal});
   const reader=stream.body.getReader();await reader.read();

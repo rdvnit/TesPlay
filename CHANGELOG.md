@@ -1,5 +1,103 @@
 # Changelog
 
+## 0.3.0 — 2026-12-24
+
+TesPlay has a new interface, five more sources, a full TV guide, server-side conversion and a rebuilt Settings screen. Read [Upgrading to 0.3.0](#upgrading-to-030) before you update an existing installation.
+
+No Tesla test results have been recorded for this version yet. The [tested vehicles](docs/compatibility.md) were reported on earlier versions.
+
+### New look
+
+- The whole interface is redesigned: near-black background, large artwork, one typeface and red for the things that need attention. TesPlay is dark only.
+- One bar at the top holds Home, Live TV, Movies, Series, YouTube and My List, then search and your profile. Recordings joins them when a Channels DVR server is connected. The bottom dock is gone.
+- Home opens on a large rotating title. Customize Home chooses which rows show and in what order, and live channels you watch often come first.
+- Titles open on a page of their own with a backdrop, title logo, cast, file details and quality badges. Series show their episodes as a row with season tabs.
+- Settings is one sheet with four sections: Playback, Accounts, Sources and, for the owner, Server.
+- "Who's watching?" is a full-screen profile picker. A screen can be given a start-up profile to skip it.
+- Tesla's updated browser draws pages about 50% larger. The new Interface size setting corrects that automatically on a Tesla screen, or you can set the size yourself.
+- With Reduce Motion on, movement becomes short fades.
+
+### Sources
+
+- **Jellyfin:** movies, shows, collections, search, artwork, resume, progress and favorites, with a username and password or Quick Connect from the phone.
+- **Emby and Silo:** the same library features as Jellyfin, without Quick Connect. Emby has only been checked against a simulated server so far; Jellyfin and Silo were checked against real ones.
+- **Channels DVR:** live TV, a guide, recordings, resume and watched sync, and an optional quality cap per connection. Based on the d31tcjg fork.
+- **Free TV:** seven official free 24/7 news channels (DW, Sky News, CBS News 24/7, TRT World, Al Jazeera English, NHK World-Japan and CGTN). On by default; the owner can turn it off in Settings.
+- **YouTube Home:** your own suggestions from the YouTube app, after signing in once with your phone. YouTube offers no official way to do this, so it can stop working. The rest of the YouTube page does not depend on it. Based on work by forrestpowers.
+- The newest uploads from your YouTube subscriptions refresh every 15 minutes.
+- Plex plays the original file by default. A connection with no saved server address asks you to reconnect instead of failing with "Invalid URL" (from the Todua992 fork).
+- Stremio shows anime and other custom catalogs, titles still open when an add-on fails, and subtitles made for your file come first. Based on work by chocomint02.
+- Owners can add a source from their phone: scan the QR code in Settings › Sources and fill in the details there. Codes last ten minutes and work once. Plex sign-in can finish on the phone too.
+
+### Live TV
+
+- Live TV has a list with a preview, a grid and a guide. Choosing a channel in the list plays it in the preview, and full screen continues the same stream.
+- The guide fills itself for M3U and Xtream from the playlist's own guide link, Xtream's guide or an XMLTV address you add. It refreshes every six hours.
+- Catch-up plays past programmes on channels whose provider keeps an archive.
+- Choose a programme that has not started to be reminded when it does.
+- Edit hides or reorders channels and categories, per profile.
+- Channel and title names lose provider labels such as "NL |" and tags such as MULTI.
+- Turkish and Dutch channels without a logo of their own get one, on a tile coloured to match. See the [credits](docs/credits.md#channel-logos).
+
+### Finding something to watch
+
+- Search covers all sources at once and shows a title once when several sources have it. If one copy fails to play, the player moves on to the next.
+- Discover lists trending, top-rated and genre picks from TMDB, limited to titles your own libraries have. It needs the owner's TMDB API key.
+- With that key, films and series also get TMDB posters, backgrounds, logos and episode pictures.
+- Start-up, large libraries, search and jumping through a video are faster.
+
+### Playback
+
+- "Direct Play only" is on by default for Plex, Jellyfin, Emby and Silo: the original file plays and nothing is converted. Turn it off in Settings › Playback to allow conversion or a lower quality.
+- The server can repackage streams the browser cannot open, and convert their sound to AAC. Converting video to H.264 is a separate choice for the owner. The timeline still covers the whole title.
+- When a screen cannot decode a file, TesPlay tries server processing at the same position, if the owner allows it, before it shows an error.
+- Dolby Digital and Dolby Digital Plus play in stereo on browsers that cannot decode them. DTS and TrueHD still need conversion.
+- Downloaded video stays in memory around the current position, so short skips and pauses do not reload the stream. Interrupted downloads continue where they stopped.
+- Speech and music keep their pitch at other speeds. Speeds run from 0.5× to 2×.
+- Skips are 5, 10, 15 or 30 seconds, set per screen. "Hold to speed up" plays at 2× while you hold the picture and is off by default.
+- When TesPlayer cannot decode a stream, the browser's own video player takes over if it can play the file.
+- A stream that fails reconnects up to twice by itself. Errors now say what the server reported and which formats were involved.
+- The title, artwork, play and pause can show in the car's media player.
+- A passenger reminder appears before the first video in a Tesla browser. It can be turned off per screen.
+- Playback works on Tesla browsers that lack `AbortSignal.any`.
+- "Original" can be saved as the default quality.
+- YouTube plays at 720p by default, or 1080p on newer screens. It keeps the original soundtrack instead of an automatic dub, unless your profile prefers another language.
+
+### Subtitles
+
+- Text subtitles inside MKV files show while the original file plays.
+- Subtitles can be searched on OpenSubtitles, and results made for exactly your file come first. The owner adds an API key.
+- You can load an `.srt` or `.vtt` file in the player.
+- Timing can be shifted in the player and on the phone remote. Size, colour and background are set per screen.
+- Older text encodings show the right letters.
+
+Much of the subtitle work is based on work by chocomint02.
+
+### Accounts and profiles
+
+- Sign in with Google on the car screen: scan the code, approve on your phone. The owner links each Google address to an account first. The same approval can connect that person's YouTube subscriptions.
+- You stay signed in for 30 days, and each day you use TesPlay starts the 30 days again. It was 7 days. Based on work by Todua992.
+- Everyone can change their own password, on their phone. That signs out their other screens.
+- Profiles have avatars and parental controls: a kids profile, a film age limit, hidden adult content and a lock, behind one household code.
+- `scripts/reset-password.mjs` resets any account's password from the server, including the owner's.
+- Failed sign-ins are logged with the reason, browser and address, without the typed name or password.
+
+### For the owner
+
+- Settings › Server covers what the server may convert, how many conversions run at once, hardware acceleration, HDR colour conversion, Free TV, and the TMDB and OpenSubtitles keys.
+- New environment settings: `GOOGLE_DEVICE_CLIENT_ID`, `GOOGLE_DEVICE_CLIENT_SECRET` and `YOUTUBE_MAX_HEIGHT`. Native installs can also set `TMDB_API_KEY`, `TRANSCODE_DIR` and `TRANSCODE_SCRATCH_BYTES`; Compose fixes the last two itself. See the [deployment guide](docs/deployment.md#environment-settings).
+- The YouTube resolver uses yt-dlp 2026.12.12.
+- Vite and the XML parser are updated for published security advisories.
+
+### Upgrading to 0.3.0
+
+1. [Back up](docs/deployment.md#backups-and-moving-hosts) the database and its encryption key.
+2. Rebuild `app` and, if you use it, `youtube` together. The new app sends options that an older resolver rejects.
+3. If your `.env` sets `YT_DLP_VERSION`, change it to `2026.12.12`.
+4. Docker Compose now mounts a 1 GiB `/transcode` area in memory for conversions, which counts towards the container's memory. Lower it on a small host.
+5. Press Refresh once on M3U playlists added before this version to pick up their catch-up details.
+6. HDR colour conversion needs an FFmpeg with the `zscale` and `tonemap` filters.
+
 ## 0.2.2 — 2026-11-05
 
 - Watch History opens with the 20 most recent titles and shows 20 more at a time.

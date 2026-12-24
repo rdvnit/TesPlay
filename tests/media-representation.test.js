@@ -57,7 +57,7 @@ async function fixture(t) {
     return { accessUrl: url, route: 'secure-proxy', representationId: id };
   };
   const read = endpoint => player.policyFetch(endpoint, url, { headers: { Range: 'bytes=4-7' } },
-    { streamKind: 'direct-file' }, player.operation);
+    { streamKind: 'direct-file' }, player.operation.source);
   t.after(async () => {
     await player.destroy();
     await fetch(url, { method: 'DELETE' });

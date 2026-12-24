@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import http from 'node:http';
 const code=ts.transpileModule(readFileSync(new URL('../src/api.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
-const {api,tesPlayFetch,AccessSessionExpiredError}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {api,tesPlayFetch,AccessSessionExpiredError,recentMediaError,clearMediaError}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 
 test('Access expiry is handled without a login redirect, and player cancellation and range headers survive',async t=>{
   const originalFetch=globalThis.fetch,originalLocation=globalThis.location;
@@ -55,4 +55,35 @@ test('the Access-aware player fetch still cancels a media body after receiving i
   const controller=new AbortController(),response=await tesPlayFetch(origin+'/api/media/owned',{headers:{Range:'bytes=0-'},signal:controller.signal}),reader=response.body.getReader();
   assert.equal(new TextDecoder().decode((await reader.read()).value),'media');controller.abort();
   await assert.rejects(reader.read(),{name:'AbortError'});
+});
+
+test('a failed media request keeps the server explanation for the player error',async t=>{
+  const originalFetch=globalThis.fetch,originalLocation=globalThis.location;
+  globalThis.location={origin:'https://tesplay.test',href:'https://tesplay.test/'};
+  t.after(()=>{globalThis.fetch=originalFetch;clearMediaError();if(originalLocation===undefined)delete globalThis.location;else globalThis.location=originalLocation;});
+  globalThis.fetch=async()=>Response.json({error:'Media provider returned HTTP 403.'},{status:502});
+  const response=await tesPlayFetch('/api/media/owned');
+  assert.equal(response.status,502);assert.equal((await response.json()).error,'Media provider returned HTTP 403.','The engine can still read the body');
+  assert.equal(recentMediaError(),'Media provider returned HTTP 403.');
+  assert.equal(recentMediaError(-1),null,'An old explanation is not reused');
+  clearMediaError();assert.equal(recentMediaError(),null);
+  globalThis.fetch=async()=>Response.json({error:'Range not satisfiable.'},{status:416});
+  await tesPlayFetch('/api/media/owned');assert.equal(recentMediaError(),null,'The end of a range is not a failure');
+  globalThis.fetch=async()=>Response.json({error:'Not media.'},{status:500});
+  await tesPlayFetch('/api/catalog');assert.equal(recentMediaError(),null,'Only media requests are explained');
+});
+
+test('requests started by the page shell are used once, and never after a sign-in or profile change',async t=>{
+  const originalFetch=globalThis.fetch,originalLocation=globalThis.location;
+  globalThis.location={origin:'https://tesplay.test',href:'https://tesplay.test/'};
+  t.after(()=>{globalThis.fetch=originalFetch;delete globalThis.window;if(originalLocation===undefined)delete globalThis.location;else globalThis.location=originalLocation;});
+  let now=1000;t.mock.method(performance,'now',()=>now);
+  globalThis.fetch=async()=>Response.json({from:'network'});
+  globalThis.window={tesplayEarly:{'/settings':Promise.resolve(Response.json({from:'shell'})),'/connections':Promise.resolve(null),'/library/state':Promise.resolve(Response.json({from:'shell'}))}};
+  assert.equal((await api('/settings')).from,'shell');assert.equal((await api('/settings')).from,'network');
+  assert.equal((await api('/connections')).from,'network');
+  await api('/profiles/two/select',{});
+  assert.equal((await api('/library/state')).from,'network');
+  globalThis.window={tesplayEarly:{'/settings':Promise.resolve(Response.json({from:'shell'}))}};now=16000;
+  assert.equal((await api('/settings')).from,'network');
 });

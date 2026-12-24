@@ -40,7 +40,6 @@ test("real legacy containers and phone codecs convert to complete, seekable H.26
       assert.equal(info.streams[0].pix_fmt, "yuv420p");
       assert.equal(info.streams[1].codec_name, "aac");
       assert.ok(Number(info.format.duration) >= 1.9);
-      // Decode from the middle, proving the converted file retains seekable video.
       await run("ffmpeg", ["-v", "error", "-ss", "1", "-i", output, "-frames:v", "1", "-f", "null", "-"], { timeout: 15_000 });
     });
   }

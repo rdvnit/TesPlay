@@ -9,6 +9,7 @@ export {
   probeTrackDecoderCapability,
   probeTrackDecoderConfig,
 } from './capabilities.js';
+export { canDecodeAudioInWorker } from './worker-audio-decoder.js';
 export { MediaClock, presentationDelaySeconds } from './clock.js';
 export { computeVideoLayout } from './geometry.js';
 export { MAX_HLS_PLAYLIST_BYTES, selectHlsVariant, validateHlsPlaylist } from './hls.js';

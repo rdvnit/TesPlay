@@ -7,7 +7,6 @@ import {createApp} from '../server/index.js';
 
 test('self-hosted playback works across browsers without a plan, lease or public signup', async t => {
   const dataDir = await mkdtemp(join(tmpdir(), 'tesplay-self-hosting-'));
-  // Old deployment flags must never bring back a payment requirement.
   const instance = await createApp({dataDir, setupToken: 'fixture-setup', quiet: true,
     registrationEnabled: true, billingEnabled: true, streamLimitsEnabled: true});
   const server = instance.app.listen(0, '127.0.0.1');

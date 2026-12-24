@@ -1,21 +1,19 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   X,
   Play,
-  Plus,
-  Check,
   ChevronRight,
-  Folder,
   Film,
   LoaderCircle,
-  ListPlus,
-  Radio,
-  Info,
 } from "lucide-react";
 import { services } from "./catalog";
 import { RefreshCw } from "lucide-react";
 import type { MediaItem } from "./types";
+import { LibraryTile } from "./LibraryTile";
+import { animateIn, animateOut, type ModalMotion } from "./design/motion";
+export const ModalCloseContext = createContext<(() => void) | null>(null);
+export const useModalClose = (fallback: () => void) => useContext(ModalCloseContext) ?? fallback;
 export const MediaDetailsContext = createContext<{onDetails:(item:MediaItem)=>void;onPlay:(item:MediaItem)=>void}|null>(null);
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
@@ -76,6 +74,7 @@ export function Modal({
   wide = false,
   className = "",
   header,
+  motion,
 }: {
   title: string;
   onClose: () => void;
@@ -83,21 +82,37 @@ export function Modal({
   wide?: boolean;
   className?: string;
   header?: ReactNode;
+  motion?: ModalMotion;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false), unmounted = useRef(false);
+  const latestClose = useRef(onClose);
+  latestClose.current = onClose;
   useEffect(() => {
     const d = dialog.current!;
+    unmounted.current = false;
     d.showModal();
-    return () => d.close();
+    d.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+    if (!document.activeElement?.matches('input, select, textarea')) { d.tabIndex = -1; d.focus({ preventScroll: true }); }
+    if (motion) animateIn(d, motion);
+    return () => { unmounted.current = true; d.close(); };
   }, []);
+  const requestClose = useCallback(() => {
+    if (closing.current) return;
+    const exit = motion && dialog.current ? animateOut(dialog.current, motion) : null;
+    if (!exit) { latestClose.current(); return; }
+    closing.current = true;
+    const done = () => { closing.current = false; if (!unmounted.current) latestClose.current(); };
+    exit.finished.then(done, done);
+  }, [motion]);
   return (
     <dialog
       ref={dialog}
       className={`modal ${wide ? "wide" : ""} ${className}`}
       aria-label={title}
-      onCancel={(event) => { event.stopPropagation(); onClose(); }}
+      onCancel={(event) => { event.stopPropagation(); if (motion) event.preventDefault(); requestClose(); }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div className="modal-content">
@@ -105,34 +120,16 @@ export function Modal({
           <h2>{title}</h2>
           <button
             className="icon-button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close dialog"
           >
             <X />
           </button>
         </header>}
-        {children}
+        <ModalCloseContext.Provider value={requestClose}>{children}</ModalCloseContext.Provider>
       </div>
     </dialog>
   );
-}
-/** A refreshed URL gets fresh state; temporary failures get two bounded retries. */
-function CardArtwork({ src, fallback }: { src: string; fallback: ReactNode }) {
-  const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!failed || attempt >= 2) return;
-    const timer = window.setTimeout(() => {
-      setAttempt(value => value + 1);
-      setFailed(false);
-    }, 1000 * 2 ** attempt);
-    return () => window.clearTimeout(timer);
-  }, [failed, attempt]);
-  if (failed) return fallback;
-  const url = attempt ? new URL(src, window.location.href) : undefined;
-  if (url?.origin === window.location.origin && url.pathname.startsWith('/api/media/'))
-    url.searchParams.set('tesplayArtRetry', String(attempt));
-  return <img src={url?.href || src} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
 export function Card({
@@ -150,84 +147,12 @@ export function Card({
   progress?: number;
   presentation?: "continue";
 }) {
-  const details = useContext(MediaDetailsContext);
-  const hasDetails = !!details && (["movie","series","episode","video"].includes(item.type) || item.type === "folder" && !!item.seriesId);
-  const youtube = item.providerType === "youtube" || item.source === "YouTube";
-  const watched = item.watched || (progress !== undefined && progress >= 97);
-  return (
-    <article
-      className={`media-card format-${cardFormat(item)} ${item.type === "live" ? "live-card" : ""} ${presentation==='continue'?'continue-card':''}`}
-    >
-      <div className="card-artwork">
-      <button
-        className="card-image"
-        disabled={item.unavailable}
-        onClick={() => hasDetails ? details?.onDetails(item) : onOpen(item)}
-        aria-label={`${hasDetails ? "Details for" : item.type === "folder" || item.type === "series" ? "Browse" : "Play"} ${item.title}`}
-      >
-        {item.poster ? (
-          <CardArtwork
-            key={presentation === 'continue' ? item.backdrop || item.poster : item.poster}
-            src={presentation === 'continue' ? item.backdrop || item.poster : item.poster}
-            fallback={<span className="art-fallback"><Film size={40} /></span>}
-          />
-        ) : (
-          <span className="art-fallback">
-            {item.type === "live" ? <Radio size={40} /> : item.type === "folder" ? <Folder size={40} /> : <Film size={40} />}
-          </span>
-        )}
-        <span className="card-shade" />
-        {!youtube && <span className="source-badge">{item.source}</span>}
-        {watched && <span className="watched-badge" aria-label="Watched"><Check size={14}/></span>}
-        {!hasDetails&&<span className="card-play">
-          {item.type === "folder" ? (
-            <Folder />
-          ) : (
-            <Play size={25} fill="currentColor" />
-          )}
-        </span>}
-        {item.type === "live" && <span className="live-badge">LIVE</span>}
-        {progress !== undefined && (
-          <span className="watch-progress">
-            <span style={{ width: `${Math.min(progress, 100)}%` }} />
-          </span>
-        )}
-      </button>
-      {hasDetails&&!item.unavailable&&<button className="card-direct-play" aria-label={`Play ${item.title}`} onClick={()=>details?.onPlay(item)}><Play size={25} fill="currentColor"/></button>}
-      </div>
-      <div className="card-info">
-        <div>
-          <h3>{hasDetails?<button className="card-title-button" onClick={()=>details?.onDetails(item)}>{item.title}</button>:item.title}</h3>
-          <p>
-            {[
-              item.unavailable ? "Not in this Plex server" : item.year,
-              item.categoryLabel ||
-                item.category ||
-                (item.type === "folder"
-                  ? "Library"
-                  : item.type === "series"
-                    ? "Series"
-                    : item.duration
-                      ? `${Math.round(item.duration / 60)} min`
-                      : item.source),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-        {hasDetails&&<button className="icon-button card-details" aria-label={`Information about ${item.title}`} onClick={()=>details?.onDetails(item)}><Info size={19}/></button>}
-        {onFavorite && item.type !== "folder" && !item.unavailable && (
-          <button
-            className={`icon-button favorite ${saved ? "saved" : ""}`}
-            onClick={() => onFavorite(item)}
-            aria-label={`${saved ? "Remove" : "Add"} ${item.title} ${saved ? "from" : "to"} ${youtube ? "Watch playlist" : "My list"}`}
-          >
-            {saved ? <Check size={19} /> : youtube ? <ListPlus size={19} /> : <Plus size={19} />}
-          </button>
-        )}
-      </div>
-    </article>
-  );
+  const kind = cardFormat(item);
+  const format = presentation === "continue" || kind === "thumbnail" ? "landscape" : kind === "logo" ? "logo" : "poster";
+  const src = format === "landscape" ? item.backdrop || item.poster : item.poster;
+  return <LibraryTile item={item} actions={{ onOpen, onFavorite, saved: () => saved }} format={format} src={src}
+    fallback={src !== item.poster ? item.poster : undefined} heading={item.title} progress={progress}
+    caption={[item.unavailable ? "Not on this server" : item.year, item.categoryLabel || item.category || item.source].filter(Boolean).join(" · ")} />;
 }
 export function Row({
   title,

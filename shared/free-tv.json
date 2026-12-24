@@ -1,0 +1,69 @@
+{
+  "verifiedAt": "2026-11-30T18:09:00Z",
+  "verifiedFrom": "Netherlands. Between 17:47 and 17:59 UTC each stream returned HTTP 200, an #EXTM3U playlist with H.264 video (ffprobe on a segment), no encryption keys and no expiring token, checked twice 4 to 11 minutes apart. At 18:09 UTC every master, variant and segment also played through TesPlay's media proxy.",
+  "channels": [
+    {
+      "id": "dw-english",
+      "name": "DW English",
+      "region": "International",
+      "url": "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/master.m3u8",
+      "sourcePage": "https://www.dw.com/en/live-tv/channel-english",
+      "source": "The live page's video source and embedded player data reference this playlist.",
+      "logo": "https://www.dw.com/images/icons/favicon-152x152.png"
+    },
+    {
+      "id": "sky-news",
+      "name": "Sky News",
+      "region": "UK / International",
+      "url": "https://linear901-oo-hls0-prd-gtm.delivery.skycdp.com/17501/sde-fast-skynews/master.m3u8",
+      "sourcePage": "https://news.sky.com/watch-live",
+      "source": "The live page's player script names this playlist as its fallback stream (its main stream is the same feed with ad insertion).",
+      "logo": null
+    },
+    {
+      "id": "cbs-news-247",
+      "name": "CBS News 24/7",
+      "region": "US",
+      "url": "https://news20e7hhcb.airspace-cdn.cbsivideo.com/index.m3u8",
+      "sourcePage": "https://www.cbsnews.com/live/",
+      "source": "The live page's player data lists this playlist (previewUrl, video2).",
+      "logo": "https://sportshub.cbsistatic.com/i/2024/08/29/7b8f92f6-30c4-4f7a-955b-25d4a650fd07/logo-cbsnews247-2x.png"
+    },
+    {
+      "id": "trt-world",
+      "name": "TRT World",
+      "region": "International",
+      "url": "https://tv-trtworld.medya.trt.com.tr/master.m3u8",
+      "sourcePage": "https://www.trtworld.com/",
+      "source": "The site's embedded live player data (streamUrl) references this playlist.",
+      "logo": null
+    },
+    {
+      "id": "al-jazeera-english",
+      "name": "Al Jazeera English",
+      "region": "International",
+      "url": "https://live-hls-web-aje-gcp.thehlive.com/AJE/index.m3u8",
+      "sourcePage": "https://www.aljazeera.com/video/live",
+      "source": "Returned as liveBroadcast.bcPlaybackUrl by the API that aljazeera.com's live page calls (ArchipelagoLiveStreamDynamicQuery).",
+      "logo": "https://www.aljazeera.com/images/logo_aje.png"
+    },
+    {
+      "id": "nhk-world-japan",
+      "name": "NHK World-Japan",
+      "region": "International",
+      "url": "https://masterpl.hls.nhkworld.jp/hls/w/live/master_nocc.m3u8",
+      "sourcePage": "https://www3.nhk.or.jp/nhkworld/en/live_tv/",
+      "source": "The live page's script loads https://livepl.nhkworld.jp/hlslive_web.json, which returns this playlist (English page uses the no-captions variant). Up to 720p.",
+      "logo": "https://www3.nhk.or.jp/nhkworld/common/site_images/nw_webapp_152x152.png"
+    },
+    {
+      "id": "cgtn",
+      "name": "CGTN",
+      "region": "International",
+      "url": "https://english-livebkali.cgtn.com/live/encgtn.m3u8",
+      "sourcePage": "https://www.cgtn.com/tv",
+      "source": "The TV page's script loads https://news.cgtn.com/tv/channel-en.json, which returns this playlist.",
+      "logo": "https://ui.cgtn.com/static/ng/resource/images/logo_title.png"
+    }
+  ]
+}

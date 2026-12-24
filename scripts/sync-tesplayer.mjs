@@ -95,7 +95,7 @@ function check() {
       digest(readFileSync(target)) !== manifest.files[path]
     )
       throw new Error(
-        `TesPlayer bundle differs from its pinned revision: ${path}`,
+        `TesPlayer bundle differs from its recorded digest: ${path}. After an intended engine edit run npm run refresh:player.`,
       );
   }
   for (const name of packages) {
@@ -110,6 +110,27 @@ function check() {
   console.log(
     `TesPlayer bundle verified: ${manifest.revision} (${paths.length} files)`,
   );
+}
+
+function refreshDigests() {
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const paths = [
+    ...metadata,
+    ...packages.flatMap((name) => {
+      const prefix = `packages/${name}/src/`;
+      return sourceFiles(join(bundleRoot, prefix)).map((path) => prefix + path);
+    }),
+  ].sort((a, b) => a.localeCompare(b));
+  const hashes = {};
+  for (const path of paths) {
+    if (!imported(path)) throw new Error(`Unexpected bundled file: ${path}`);
+    hashes[path] = digest(readFileSync(join(bundleRoot, path)));
+  }
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({ ...manifest, files: hashes }, null, 2) + "\n",
+  );
+  check();
 }
 
 function sync(source, revision) {
@@ -135,8 +156,6 @@ function sync(source, revision) {
     if (!files.has(required))
       throw new Error(`Upstream commit omits ${required}`);
   }
-  // Read every immutable Git blob before replacing the tracked bundle. Generated
-  // dist files are rebuilt by build:player; reference apps and tests are excluded.
   for (const name of packages)
     rmSync(join(bundleRoot, `packages/${name}/src`), {
       recursive: true,
@@ -159,9 +178,8 @@ function sync(source, revision) {
       2,
     ) + "\n",
   );
-  writeFileSync(
-    join(bundleRoot, "UPSTREAM.md"),
-    `TesPlayer engine and contracts vendored from ${repository}\nRevision: ${revision}.\nOnly the engine and contracts are included; reference frontend/API and tests are excluded.\nNo local source patches. UPSTREAM.json records SHA-256 digests for every imported file.\nRun npm run check:player to verify the bundle, and npm run build:player to rebuild dist.\nUpdate using npm run sync:player -- --source /path/to/TesPlayer --revision <full-commit-sha>.\nThe upstream package metadata is preserved unmodified. The owner-authored copy bundled here is distributed under TesPlay's root LICENSE and NOTICE; third-party terms still apply.\nDependency notices: packages/player/LICENSES.md and public/licenses/.\n`,
+  console.warn(
+    "Synced upstream sources replace TesPlay's local engine patches. Reapply those listed in vendor/tesplayer/UPSTREAM.md, then run npm run refresh:player.",
   );
   check();
 }
@@ -169,6 +187,8 @@ function sync(source, revision) {
 try {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === "--check") check();
+  else if (args.length === 1 && args[0] === "--refresh-digests")
+    refreshDigests();
   else if (
     args.length === 4 &&
     args[0] === "--source" &&
@@ -177,7 +197,7 @@ try {
     sync(resolve(args[1]), args[3]);
   else
     throw new Error(
-      "Usage: sync-tesplayer.mjs --check | --source <repository> --revision <full-commit-sha>",
+      "Usage: sync-tesplayer.mjs --check | --refresh-digests | --source <repository> --revision <full-commit-sha>",
     );
 } catch (error) {
   console.error(error.message);

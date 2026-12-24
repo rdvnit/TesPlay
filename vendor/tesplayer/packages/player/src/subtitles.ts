@@ -84,7 +84,6 @@ function parseSrtTimestamp(value: string): number | null {
   return hours * 3600 + minutes * 60 + seconds + milliseconds / 1000;
 }
 
-/** WebVTT timestamp parser retained for compatibility with existing callers. */
 export function parseTimestamp(value: string): number | null {
   return parseWebVttTimestamp(value.trim());
 }
@@ -406,11 +405,8 @@ function requestStreamCancellation(
   reason: string,
 ): void {
   try {
-    // Cleanup is best effort. A hostile stream may never settle cancellation,
-    // so rejection and lock release must not wait for confirmation.
     void cancel(reason).catch(() => undefined);
   } catch {
-    // A synchronous cleanup failure cannot replace the typed read failure.
   }
 }
 

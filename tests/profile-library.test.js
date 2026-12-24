@@ -213,6 +213,44 @@ test('switching account discards queued progress and suppresses old results and 
   assert.deepEqual(f.messages, []);
 });
 
+test('Channels-only sync failures use the existing toast and preserve saved progress', async () => {
+  const message = 'Saved in TesPlay, but Channels DVR could not update. Check your Channels DVR connection.';
+  const f = fixture(async () => ({ channelsSyncError: message }));
+  await f.controller.saveProgress(f.identity, item('file:12'), 20, 100);
+  assert.deepEqual(f.messages, [message]);
+  assert.equal(f.controller.getSnapshot().value.progress[0].seconds, 20);
+});
+
+test('sync feedback keeps Plex-only behavior and combines independent failures in one toast', async () => {
+  for (const result of [
+    { plexSyncError: 'Plex needs reconnecting.' },
+    { connectionSyncError: 'Reopen the deleted connection.' },
+    { plexSyncError: 'Plex needs reconnecting.', channelsSyncError: 'Channels DVR is unavailable.' },
+    { plexSyncError: 'Shared failure.', channelsSyncError: 'Shared failure.' },
+    {},
+  ]) {
+    const f = fixture(async () => result);
+    await f.controller.saveProgress(f.identity, item('film'), 20, 100);
+    const messages = [...new Set(Object.values(result))];
+    assert.deepEqual(f.messages, messages.length ? [messages.join(' ')] : []);
+    assert.equal(f.controller.getSnapshot().value.progress[0].seconds, 20);
+  }
+});
+
+test('late Channels and connection failures do not notify a different profile or account', async () => {
+  for (const userId of ['account', 'another-account']) {
+    const delayed = deferred();
+    const f = fixture(() => delayed.promise);
+    const pending = f.controller.saveProgress(f.identity, item('file:12'), 20, 100);
+    await new Promise(resolve => setImmediate(resolve));
+    f.switchIdentity(userId, 'profile-b');
+    delayed.resolve({ channelsSyncError: 'Old DVR failure.', connectionSyncError: 'Old connection failure.' });
+    await pending;
+    assert.deepEqual(f.messages, []);
+    assert.deepEqual(f.controller.getSnapshot().value.progress, []);
+  }
+});
+
 test('YouTube favorites keep using the Watch playlist while ordinary unsigned favorites require sign-in', async () => {
   const requests = [], video = { ...item('video', 'youtube'), type: 'video' };
   const f = fixture(async (path, body) => {
@@ -227,4 +265,31 @@ test('YouTube favorites keep using the Watch playlist while ordinary unsigned fa
   await f.controller.favorite(item('film'));
   assert.equal(requests.length, 2);
   assert.equal(f.messages.at(-1), 'Sign in to save your personal watchlist.');
+});
+
+function loadedFixture(request) {
+  const identity = createLibraryIdentity('account', 'profile-a');
+  return { identity, controller: new ProfileLibrary({ request, connections: () => [], onToast() {}, loaded: { identity, value: library([item('saved')]) } }) };
+}
+test('an already loaded library is used once and then refreshed from the server', async () => {
+  const calls = [];
+  const { controller } = loadedFixture(async path => { calls.push(path); return library([item('newer')]); });
+  assert.deepEqual(controller.getSnapshot().value.favorites.map(value => value.id), ['saved']);
+  await controller.load();
+  assert.deepEqual(calls, []);
+  await controller.load();
+  assert.deepEqual(calls, ['/library/state']);
+  assert.deepEqual(controller.getSnapshot().value.favorites.map(value => value.id), ['newer']);
+});
+test('an already loaded library keeps a newer change and never reaches another profile', async () => {
+  const kept = loadedFixture(async () => ({ favorites: [item('added'), item('saved')] }));
+  await kept.controller.favorite(item('added'));
+  await kept.controller.load();
+  assert.deepEqual(kept.controller.getSnapshot().value.favorites.map(value => value.id), ['added', 'saved']);
+  const switched = loadedFixture(async path => { assert.equal(path, '/library/state'); return library([item('other')]); });
+  const other = createLibraryIdentity('account', 'profile-b', switched.identity);
+  switched.controller.setIdentity(other);
+  await switched.controller.load();
+  assert.equal(switched.controller.getSnapshot().identity, other);
+  assert.deepEqual(switched.controller.getSnapshot().value.favorites.map(value => value.id), ['other']);
 });

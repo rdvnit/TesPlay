@@ -10,6 +10,6 @@ npm test
 npm run build
 ```
 
-Install FFmpeg/FFprobe to run the conversion integration tests. See [verification](docs/verification.md) for Docker and device checks. Use a GitHub noreply email address for commits. Never commit credentials, personal data or runtime databases. Do not modify vendored player source directly; see [architecture and maintenance](docs/refactor-audit.md).
+Install FFmpeg/FFprobe to run the conversion integration tests. See [verification](docs/verification.md) for Docker and device checks. Use a GitHub noreply email address for commits. Never commit credentials, personal data or runtime databases. Changes to the vendored player need a digest refresh and a note; see [architecture and maintenance](docs/refactor-audit.md).
 
 Contributions must be compatible with the [PolyForm Noncommercial license](LICENSE). Preserve the [credit notice](NOTICE) and third-party licenses. The maintainer reviews and merges changes when time permits; opening an issue or pull request does not guarantee a response or acceptance.

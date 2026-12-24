@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="240" viewBox="0 0 600 240" role="img" aria-labelledby="title description">
   <title id="title">TesPlay</title>
   <desc id="description">Your media. Your Tesla screen. A personal cinema, hosted by you.</desc>
-  <rect x="1" y="1" width="598" height="238" rx="20" fill="#101112" stroke="#292b2d"/>
-  <path d="M62 59a4 4 0 0 1 6-3l31 19a4 4 0 0 1 0 7L68 101a4 4 0 0 1-6-3Z" fill="#ff684a"/>
-  <text x="118" y="101" fill="#f3f2f0" font-family="Arial,Helvetica,sans-serif" font-size="62" font-weight="700" letter-spacing="-2">TesPlay<tspan fill="#ff684a">.</tspan></text>
+  <rect x="1" y="1" width="598" height="238" rx="20" fill="#0a0a0a" stroke="#262626"/>
+  <path d="M62 59a4 4 0 0 1 6-3l31 19a4 4 0 0 1 0 7L68 101a4 4 0 0 1-6-3Z" fill="#e8471e"/>
+  <text x="118" y="101" fill="#f3f2f0" font-family="Arial,Helvetica,sans-serif" font-size="62" font-weight="700" letter-spacing="-2">TesPlay<tspan fill="#e8471e">.</tspan></text>
   <text x="62" y="153" fill="#eeeae6" font-family="Arial,Helvetica,sans-serif" font-size="25" letter-spacing="-.4">Your media. Your Tesla screen.</text>
-  <text x="62" y="188" fill="#96999d" font-family="Arial,Helvetica,sans-serif" font-size="18">A personal cinema, hosted by you.</text>
+  <text x="62" y="188" fill="#a3a3a3" font-family="Arial,Helvetica,sans-serif" font-size="18">A personal cinema, hosted by you.</text>
 </svg>

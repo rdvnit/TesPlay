@@ -103,14 +103,16 @@ export async function probeTrackDecoderCapability(
 export async function probeMediaCapabilities(
   options: CapabilityProbeOptions = {},
 ): Promise<ClientCapabilities> {
-  const codecs: ClientCapabilities['codecs'] = [];
-  for (const config of options.videoConfigs ?? DEFAULT_VIDEO)
-    codecs.push(await probeTrackDecoderCapability(config, 'video'));
-  for (const config of options.audioConfigs ?? DEFAULT_AUDIO)
-    codecs.push(await probeTrackDecoderCapability(config, 'audio'));
+  const codecs: ClientCapabilities['codecs'] = await Promise.all([
+    ...(options.videoConfigs ?? DEFAULT_VIDEO).map((config) =>
+      probeTrackDecoderCapability(config, 'video'),
+    ),
+    ...(options.audioConfigs ?? DEFAULT_AUDIO).map((config) =>
+      probeTrackDecoderCapability(config, 'audio'),
+    ),
+  ]);
 
   const canvas = document.createElement('canvas');
-  // Context modes are exclusive: probing WebGL must not consume the 2D canvas.
   const gl = document.createElement('canvas').getContext('webgl');
   const debugInfo = gl?.getExtension('WEBGL_debug_renderer_info');
   const runtime = runtimeCodecs();

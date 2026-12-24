@@ -41,6 +41,39 @@ test('Plex playback pings while paused for a minute, serializes requests and sto
   assert.equal(callbacks.size, 0);
 });
 
+test('server-routed tickets get the 15-second heartbeat; browser-routed ones do not',async()=>{
+  const callbacks=new Map(),calls=[];
+  const exports={};
+  vm.runInNewContext(code,{exports,require:()=>({tesPlayFetch:async(url,options)=>{calls.push({url,options});}}),window:{
+    setInterval(callback,ms){assert.equal(ms,15000);callbacks.set(callbacks.size+1,callback);return callbacks.size;},clearInterval(id){callbacks.delete(id);},
+  }});
+  const controller=new AbortController();
+  exports.startPlexPlaybackHeartbeat({type:'hls',url:'/api/media/m_server',route:'server',processing:{mode:'copy',startSeconds:0,durationSeconds:3600}},controller.signal,()=>true);
+  await new Promise(resolve=>setImmediate(resolve));
+  callbacks.get(1)();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,2);assert.ok(calls.every(c=>c.url==='/api/media/m_server/heartbeat'));
+  controller.abort();
+  exports.startPlexPlaybackHeartbeat({type:'hls',url:'/api/media/m_browser',route:'browser'},new AbortController().signal,()=>true);
+  assert.equal(callbacks.size,0);
+});
+
+test('Channels heartbeat uses five-second intervals while paused and aborts cleanly',async()=>{
+  const callbacks=new Map(),calls=[];let active=true;
+  const exports={};
+  vm.runInNewContext(code,{exports,require:()=>({tesPlayFetch:async(url,options)=>{calls.push({url,options});}}),window:{
+    setInterval(callback,ms){assert.equal(ms,5000);callbacks.set(1,callback);return 1;},clearInterval(id){callbacks.delete(id);},
+  }});
+  const controller=new AbortController();
+  exports.startPlexPlaybackHeartbeat({provider:'channels',type:'hls',url:'/api/media/m_fixture'},controller.signal,()=>active);
+  await new Promise(resolve=>setImmediate(resolve));
+  for(let elapsed=5;elapsed<=60;elapsed+=5){callbacks.get(1)();await new Promise(resolve=>setImmediate(resolve));}
+  assert.equal(calls.length,13);assert.ok(calls.every(c=>c.url==='/api/media/m_fixture/heartbeat'&&c.options.method==='POST'));
+  active=false;callbacks.get(1)();assert.equal(calls.length,13);
+  controller.abort();assert.equal(callbacks.size,0);
+  exports.startPlexPlaybackHeartbeat({provider:'channels',type:'hls',url:'/api/media/m_fixture'},controller.signal,()=>true);
+  assert.equal(callbacks.size,0);
+});
+
 test('Plex keepalive uses the registered transcode session and enforces media authorization before contacting Plex', async () => {
   const received = [];
   const provider = http.createServer((req, res) => {received.push({url: req.url, token: req.headers['x-plex-token']}); res.writeHead(200); res.end();});

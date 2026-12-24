@@ -6,7 +6,6 @@ export const supportsIptvKind = (c: Connection, kind: string) => isIptv(c) &&
   (c.type !== 'm3u' || kind === 'live') && (!c.access || c.access.kinds.includes(kind)) &&
   (!Array.isArray(c.loadedCategories) || c.loadedCategories.some(id => c.type === 'm3u' || id.startsWith(`${kind}:`)));
 
-/** Bundle presentation only: real provider IDs stay on every playable item. */
 export function bundleIptvShelves(shelves: LibraryShelf[]): LibraryShelf[] {
   const result: LibraryShelf[] = [];
   for (const shelf of shelves) {

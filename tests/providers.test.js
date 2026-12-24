@@ -69,6 +69,7 @@ async function fixture(t, options = {}) {
     next();
   });
   const ctx = {
+    accountPreferences: () => options.preferences ?? {},
     sealMedia: (value) =>
       Buffer.from(
         encryptJSON(value, key, "media-resource:v1"),
@@ -304,7 +305,6 @@ test(
     const randomBytesMock = t.mock.method(crypto, "randomBytes", function (size, ...args) {
       const bytes = originalRandomBytes.call(this, size, ...args);
       if (size === 24 && Buffer.isBuffer(bytes) && ++mediaTokens === 4) {
-        // The nested segment's random value begins with the artwork prefix a_.
         bytes[0] = 0x6b;
         bytes[1] |= 0xf0;
         forcedCollision = true;
@@ -330,10 +330,11 @@ test(
           get_vod_categories: [{ category_id: 2, category_name: "Cinema" }],
           get_series_categories: [],
           get_live_categories: [{ category_id: 3, category_name: "World" }],
-          get_vod_info: { movie_data: { container_extension: "mp4" } },
+          get_vod_info: { movie_data: { container_extension: "mp4" }, info: { bitrate: 4520, duration_secs: 6120,
+            video: { codec_name: "h264", width: 1920, height: 1080 }, audio: { codec_name: "eac3", channels: 6, profile: "Dolby Digital Plus + Dolby Atmos" } } },
           get_series_info: {
             episodes: {
-              1: [{ id: 91, title: "Pilot", container_extension: "mp4" }],
+              1: [{ id: 91, title: "Pilot", container_extension: "mp4", info: { video: { codec_name: "h264", width: 720, height: 576 } } }],
             },
           },
           get_short_epg: {
@@ -381,10 +382,21 @@ test(
     ).json();
     assert.equal(catalog.items.length, 1);
     assert.equal(catalog.categories[0].name, "Movies · Cinema");
+    const live = await (
+      await f.request(`/api/catalog?connectionId=${id}&kind=live`)
+    ).json();
+    assert.deepEqual(live.categories, [{ id: "live:3", name: "World", count: 1 }]);
+    assert.equal(live.total, 1);
     const episodes = await (
       await f.request(`/api/catalog?connectionId=${id}&parentId=8`)
     ).json();
     assert.equal(episodes.items[0].id, "8:91:mp4");
+    const movieFile = await (await f.request(`/api/details/file-info?connectionId=${id}&itemId=41&kind=movie`)).json();
+    assert.deepEqual(movieFile.badges, ["HD", "DA", "5.1"]);
+    assert.equal(movieFile.container, "MP4");
+    assert.ok(!JSON.stringify(movieFile).includes("provider-secret"));
+    const episodeFile = await (await f.request(`/api/details/file-info?connectionId=${id}&itemId=8:91:mp4&kind=episode`)).json();
+    assert.deepEqual(episodeFile.badges, ["SD"]);
     const epg = await (
       await f.request(`/api/epg?connectionId=${id}&itemId=7`)
     ).json();
@@ -483,7 +495,7 @@ test(
       res.end("movie");
     }, "0.0.0.0");
     t.after(upstream.close);
-    const f = await fixture(t);
+    const f = await fixture(t, { preferences: { plexDirectPlay: false } });
     const id = f.add("plex", {
       url: upstream.url,
       token: "owner-secret",
@@ -549,7 +561,9 @@ test(
       key: f.key,
       connections: f.connections,
     });
-    assert.equal(await (await restarted.request(art)).text(), "artwork");
+    const artwork = await restarted.request(art);
+    assert.equal(artwork.headers.get("cache-control"), "private, max-age=86400");
+    assert.equal(await artwork.text(), "artwork");
     assert.equal(
       (await restarted.request(art, { headers: { "X-Profile": "p2" } })).status,
       404,
@@ -1354,7 +1368,7 @@ test('global local-file search visits nested folders without following symlinks 
 });
 
 test('Plex Auto keeps compatible Matroska files direct while explicit compatibility transcodes',async t=>{
- const f=await fixture(t,{remoteData:async()=>JSON.stringify({MediaContainer:{Metadata:[{ratingKey:'13',type:'episode',Media:[{container:'mkv',videoCodec:'av1',audioCodec:'aac',Part:[{key:'/library/parts/99/file.mkv',Stream:[]}]}]}]}})});
+ const f=await fixture(t,{preferences:{plexDirectPlay:false},remoteData:async()=>JSON.stringify({MediaContainer:{Metadata:[{ratingKey:'13',type:'episode',Media:[{container:'mkv',videoCodec:'av1',audioCodec:'aac',Part:[{key:'/library/parts/99/file.mkv',Stream:[]}]}]}]}})});
  const id=f.add('plex',{url:'https://plex.example',token:'fixture'});
  const direct=await(await f.request(`/api/playback?connectionId=${id}&itemId=13&kind=episode`)).json();assert.equal(direct.type,'video');assert.equal(direct.provider,'plex');
  const compatible=await(await f.request(`/api/playback?connectionId=${id}&itemId=13&kind=episode&transcode=1`)).json();assert.equal(compatible.type,'hls');
@@ -1376,8 +1390,9 @@ test('IPTV Home chooses recent provided posters while browsing retains titles wi
   const normal=await(await f.request(`/api/catalog?connectionId=${id}&kind=movie&sort=recent`)).json();
   assert.equal(normal.items.length,4);assert.equal(normal.items[0].id,'1');
   const home=await(await f.request(`/api/catalog?connectionId=${id}&kind=movie&sort=recent&artwork=prefer`)).json();
-  assert.deepEqual(home.items.map(i=>i.id),['2','3']);assert.ok(home.items.every(i=>i.poster.startsWith('/api/media/a_')));
-  // A catalog entirely without artwork still remains usable on Home.
+  assert.deepEqual(home.items.map(i=>i.id),['2','3']);
+  const repeated=await(await f.request(`/api/catalog?connectionId=${id}&kind=movie&sort=recent&artwork=prefer`)).json();assert.deepEqual(repeated.items.map(i=>i.poster),home.items.map(i=>i.poster));
+ assert.ok(home.items.every(i=>i.poster.startsWith('/api/media/a_')));
   f.connections.get(id).config.url='https://empty-art.example';
   const noArt=await(await f.request(`/api/catalog?connectionId=${id}&kind=movie&artwork=prefer`)).json();
   assert.equal(noArt.items[0].id,'9');
@@ -1422,7 +1437,7 @@ test('Plex playback options read metadata without starting playback, and chosen 
   let transcode;const upstream=await listen((req,res)=>{transcode=new URL(req.url,'http://fixture');res.setHeader('Content-Type','application/vnd.apple.mpegurl');res.end('#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-ENDLIST\n');},'0.0.0.0');t.after(()=>upstream.close());
   const calls=[];
   const meta={ratingKey:'42',type:'movie',title:'A film',librarySectionID:'1',duration:120000,viewOffset:23000,Media:[{container:'mp4',videoCodec:'h264',audioCodec:'aac',Part:[{id:'50',key:'/library/parts/50/file.mp4',Stream:[{id:'61',streamType:2,codec:'aac',languageCode:'eng',displayTitle:'English',selected:1},{id:'62',streamType:2,codec:'aac',languageCode:'nld',displayTitle:'Dutch'},{id:'63',streamType:3,codec:'srt',languageCode:'eng',displayTitle:'English subtitles',key:'/library/streams/63.srt'}]}]}]};
-  const f=await fixture(t,{remoteData:async(input,options)=>{const u=new URL(input);calls.push({u,method:options.method||'GET',token:options.headers['X-Plex-Token']});return u.pathname==='/library/metadata/42'?JSON.stringify({MediaContainer:{Metadata:[meta]}}):'';}});
+  const f=await fixture(t,{preferences:{plexDirectPlay:false},remoteData:async(input,options)=>{const u=new URL(input);calls.push({u,method:options.method||'GET',token:options.headers['X-Plex-Token']});return u.pathname==='/library/metadata/42'?JSON.stringify({MediaContainer:{Metadata:[meta]}}):'';}});
   const id=f.add('plex',{url:upstream.url,token:'secret',profileTokens:{p2:{token:'home-secret'}}});
   const options=await(await f.request(`/api/playback/options?connectionId=${id}&itemId=42&kind=movie`,{headers:{'X-Profile':'p2'}})).json();
   assert.deepEqual(options.audio.map(a=>a.label),['English','Dutch']);assert.equal(options.subtitles[0].id,'plex-subtitle-63');assert.equal(options.item.resumeSeconds,23);assert.equal(calls.length,1);assert.equal(calls[0].token,'home-secret');assert.ok(!JSON.stringify(options).includes('secret'));
@@ -1433,6 +1448,8 @@ test('Plex playback options read metadata without starting playback, and chosen 
   assert.equal(transcode.searchParams.get('videoResolution'),'1280x720');assert.equal(transcode.searchParams.get('maxVideoBitrate'),'4000');assert.equal(transcode.searchParams.get('directStream'),'0');
   assert.equal((await f.request(`/api/playback?connectionId=${id}&itemId=42&kind=movie&audioTrackId=plex-audio-999`)).status,400);
   assert.equal((await f.request(`/api/playback?connectionId=${id}&itemId=42&kind=movie&qualityId=bad`)).status,400);
+  const file=await(await f.request(`/api/details/file-info?connectionId=${id}&itemId=42&kind=movie`,{headers:{'X-Profile':'p2'}})).json();
+  assert.deepEqual(file,{container:'MP4',video:{codec:'H.264'},audio:[{language:'English',codec:'AAC'},{language:'Dutch',codec:'AAC'}],subtitles:[{language:'English',format:'SRT'}],badges:[]});
 });
 
 test('episode catalogue provides previous and next across seasons and can open a Plex series directly',async t=>{
@@ -1458,4 +1475,47 @@ test('owned local files expose the same representation across ranges and change 
   const first=await f.request(playback.url,{headers:{Range:'bytes=0-3'}});await first.arrayBuffer();const second=await f.request(playback.url,{headers:{Range:'bytes=4-7'}});await second.arrayBuffer();
   const identity=first.headers.get('x-csp-representation-id');assert.match(identity,/^mr1_[A-Za-z0-9_-]{43}$/);assert.equal(second.headers.get('x-csp-representation-id'),identity);
   await writeFile(file,Buffer.from('changed file content'));const changed=await f.request(playback.url);await changed.arrayBuffer();assert.notEqual(changed.headers.get('x-csp-representation-id'),identity);
+});
+
+test('Plex plays the original file and never asks for a conversion unless the account allows it',async t=>{
+  const calls=[];let media;
+  const f=await fixture(t,{remoteData:async(input,options)=>{calls.push(`${options.method||'GET'} ${new URL(input).pathname}`);return JSON.stringify({MediaContainer:{Metadata:[{ratingKey:'42',type:'movie',Media:[media]}]}});}});
+  const id=f.add('plex',{url:'https://plex.example',token:'secret',transcode:true});
+  const Part=[{id:'50',key:'/library/parts/50/file.mkv',Stream:[{id:'61',streamType:2,codec:'aac',languageCode:'eng',selected:1},{id:'62',streamType:2,codec:'aac',languageCode:'nld'}]}];
+  for(const [change,query] of [[{},''],[{},'&transcode=1'],[{},'&qualityId=720p'],[{},'&audioTrackId=plex-audio-62'],[{},'&route=server'],[{height:2160},''],[{videoCodec:'hevc'},''],[{audioCodec:'dca'},''],[{container:'avi',videoCodec:'mpeg4'},'']]) {
+    media={container:'mkv',videoCodec:'h264',audioCodec:'aac',height:1080,Part,...change};
+    const playback=await(await f.request(`/api/playback?connectionId=${id}&itemId=42&kind=movie${query}`)).json();
+    assert.equal(playback.type,'video',JSON.stringify([change,query]));assert.equal(playback.directPlay,true);assert.equal(playback.route,undefined);assert.equal(playback.message,undefined);
+    assert.equal(playback.selectedAudioTrackId,query.includes('audio')?'plex-audio-62':'plex-audio-61');
+  }
+  assert.ok(calls.every(call=>call==='GET /library/metadata/42'),'nothing but the title details is requested from Plex');
+  const options=await(await f.request(`/api/playback/options?connectionId=${id}&itemId=42&kind=movie`)).json();
+  assert.equal(options.directPlay,true);assert.deepEqual(options.qualities,[]);
+});
+
+test('Plex Auto transcodes only sources taller than 1080 lines and caps them at 1920x1080',async t=>{
+  if(!lan)return t.skip('No private LAN address');
+  let transcode;const upstream=await listen((req,res)=>{transcode=new URL(req.url,'http://fixture');res.setHeader('Content-Type','application/vnd.apple.mpegurl');res.end('#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-ENDLIST\n');},'0.0.0.0');t.after(()=>upstream.close());
+  let media;
+  const f=await fixture(t,{preferences:{plexDirectPlay:false},remoteData:async()=>JSON.stringify({MediaContainer:{Metadata:[{ratingKey:'42',type:'movie',Media:[media]}]}})});
+  const id=f.add('plex',{url:upstream.url,token:'secret'});
+  const run=async(m,quality='')=>{media={container:'mp4',videoCodec:'h264',audioCodec:'aac',Part:[{id:'50',key:'/library/parts/50/file.mp4',Stream:[]}],...m};transcode=undefined;
+    const pb=await(await f.request(`/api/playback?connectionId=${id}&itemId=42&kind=movie${quality}`)).json();
+    if(pb.type==='hls')await f.request(pb.url);return {pb,transcode};};
+  let r=await run({height:2160});assert.equal(r.pb.type,'hls');assert.equal(r.transcode.searchParams.get('videoResolution'),'1920x1080');assert.equal(r.transcode.searchParams.get('directStream'),'0');assert.equal(r.transcode.searchParams.get('videoCodec'),'h264');assert.equal(r.transcode.searchParams.get('maxVideoBitrate'),'8000');
+  r=await run({height:1080});assert.equal(r.pb.type,'video');assert.equal(r.transcode,undefined);
+  r=await run({videoResolution:'4k'});assert.equal(r.pb.type,'hls');assert.equal(r.transcode.searchParams.get('videoResolution'),'1920x1080');
+  r=await run({});assert.equal(r.pb.type,'video');assert.equal(r.transcode,undefined);
+  r=await run({videoResolution:'1080'});assert.equal(r.pb.type,'video');
+  r=await run({height:2160},'&qualityId=720p');assert.equal(r.transcode.searchParams.get('videoResolution'),'1280x720');
+  r=await run({height:720,videoCodec:'hevc'});assert.equal(r.pb.type,'hls');assert.equal(r.transcode.searchParams.get('videoResolution'),'1920x1080');
+});
+
+test('Plex catalog without a saved server address asks to reconnect instead of failing on the URL',async t=>{
+  let calls=0;const f=await fixture(t,{remoteData:async()=>{calls++;return '{}';}});
+  const id=f.add('plex',{token:'secret'});
+  const response=await f.request(`/api/catalog?connectionId=${id}`);
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/no server address saved/);
+  assert.equal(calls,0);
 });

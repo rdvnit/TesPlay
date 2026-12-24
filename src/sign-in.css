@@ -1,0 +1,29 @@
+.si-screen { min-height: 100dvh; background: radial-gradient(120% 90% at 20% 0%, #26304a 0%, transparent 60%), radial-gradient(90% 80% at 100% 100%, #3a2340 0%, transparent 55%), var(--ground); }
+.si-main { min-height: 100dvh; display: grid; place-items: center; padding: 40px 16px; }
+.si { width: min(720px, 100%); padding: 14px 6px 18px; border-radius: var(--r-card); color: var(--ink); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35); }
+.tp .si h2 { padding: 2px 2px 10px; font: var(--t-headline); letter-spacing: -0.01em; text-align: center; }
+.si-body { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 28px; align-items: center; padding: 6px 18px 4px; }
+.si-steps { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.si-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.si-n { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tp .si-steps p { padding-top: 1px; color: var(--sub); font-size: 13px; line-height: 1.5; }
+.si-steps b { color: var(--ink); font-weight: 600; }
+.tp .si-note, .tp .si-problem { margin-top: 14px; color: var(--sub); font-size: 13px; line-height: 1.45; }
+.tp .si-problem { color: #ffb4a8; }
+.si-textbtn { display: inline-flex; align-items: center; gap: 4px; height: 44px; margin: 10px 0 0 -12px; padding: 0 12px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: 600 13px/1 var(--f); cursor: pointer; }
+.si-textbtn:hover { color: var(--ink); }
+.si-textbtn svg { width: 14px; height: 14px; }
+.si-code { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.si-code .qr-art, .si-qr-empty { width: 232px; height: 232px; margin: 0; border-radius: var(--r-card); }
+.si-code .qr-art canvas { max-width: 232px; }
+.si-qr-empty { background: rgba(255, 255, 255, 0.06); }
+.tp .si-big { min-height: 27px; font-family: var(--f-mono); font-size: 20px; font-weight: 600; letter-spacing: 0.12em; }
+.si-new { display: flex; align-items: center; gap: 10px; }
+.tp .si-new > span { color: var(--sub); font-size: 13px; white-space: nowrap; }
+.tp .si .tp-btn { height: 44px; padding: 0 16px; font-size: 13px; }
+.tp .si .tp-btn svg { width: 16px; height: 16px; }
+.auth-google-switch { margin-top: 4px; }
+@media (max-width: 640px) {
+  .si-body { grid-template-columns: 1fr; justify-items: center; }
+  .si-left { order: 2; }
+}

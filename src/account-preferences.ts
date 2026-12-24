@@ -1,6 +1,6 @@
 import type { Preferences } from './types';
 
-export const defaultAccountPreferences = { autoPlayNext: true, hideYouTubeShorts: false };
+export const defaultAccountPreferences: Preferences = { autoPlayNext: true, hideYouTubeShorts: false };
 export const legacyYouTubeShortsKey = 'tesplay.youtube.showShorts.v1';
 export const legacyYouTubeShortsOwnerKey = 'tesplay.youtube.showShorts.migrationOwner.v1';
 export type PreferencesSnapshot = { preferences: Preferences; ready: boolean; busy: boolean };
@@ -13,7 +13,6 @@ type Dependencies = {
   storage: () => PreferenceStorage;
 };
 
-/** Account ownership and request order apply equally to reads and setting changes. */
 export class AccountPreferencesController {
   private context: AccountContext | null = null;
   private version = 0;
@@ -22,11 +21,12 @@ export class AccountPreferencesController {
 
   constructor(private readonly dependencies: Dependencies) {}
 
-  activate(userId?: string, canWrite = true) {
+  activate(userId?: string, canWrite = true, loaded?: Preferences) {
     this.context?.abort.abort();
     this.version++;
     this.context = userId ? { userId, canWrite, abort: new AbortController() } : null;
-    this.snapshot = { preferences: defaultAccountPreferences, ready: false, busy: !!userId };
+    this.snapshot = userId && loaded ? { preferences: { ...defaultAccountPreferences, ...loaded }, ready: true, busy: false }
+      : { preferences: defaultAccountPreferences, ready: false, busy: !!userId };
     this.dependencies.publish(this.snapshot);
     return this.context;
   }
@@ -50,7 +50,6 @@ export class AccountPreferencesController {
       if (value !== 'false' && value !== 'true') return undefined;
       const owner = storage.getItem(legacyYouTubeShortsOwnerKey);
       if (owner && owner !== context.userId) return undefined;
-      // Keep an interrupted or failed import tied to its original account.
       if (!owner) storage.setItem(legacyYouTubeShortsOwnerKey, context.userId);
       return value === 'false';
     } catch { return undefined; }
@@ -64,7 +63,7 @@ export class AccountPreferencesController {
       storage.removeItem(legacyYouTubeShortsKey);
       storage.removeItem(legacyYouTubeShortsOwnerKey);
     }
-    catch { /* Account preferences still work when browser storage is unavailable. */ }
+    catch {}
   }
 
   async load() {
@@ -78,8 +77,6 @@ export class AccountPreferencesController {
       if (!this.current(context, version)) return;
       const legacy = context.canWrite ? this.legacyChoice(context) : undefined;
       if (result.preferences.hideYouTubeShorts === undefined && legacy !== undefined) {
-        // The server initializes only an unset value; a choice saved on another
-        // browser between this GET and PATCH remains authoritative.
         result = await this.dependencies.request('/settings', {
           preferences: { hideYouTubeShorts: legacy }, initializeYouTubeShorts: true,
         }, 'PATCH', context.abort.signal);

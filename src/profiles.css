@@ -1,0 +1,17 @@
+.pf-icon { width: 52%; height: 52%; stroke-width: 2; }
+.pf-big { width: 88px; height: 88px; font-size: 34px; }
+.pf-small { width: 44px; height: 44px; font-size: 17px; }
+.pf-editface { display: flex; justify-content: center; padding: 8px 0 4px; }
+.pf-field { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.pf-field .tp-input { height: 44px; min-height: 44px; padding: 0 16px; background: rgba(255, 255, 255, 0.08); font: var(--t-body); }
+.pf-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-choice, .pf-swatch { display: grid; place-items: center; padding: 2px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; box-shadow: 0 0 0 2px transparent; transition: none; }
+.pf-swatch { width: 36px; height: 36px; }
+.pf-choice[aria-checked="true"], .pf-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.tp-sheet-text { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: var(--t-body); cursor: pointer; }
+.tp-sheet-text.strong { font-weight: 600; }
+.tp-sheet-text:disabled { opacity: 0.4; }
+.pf-codeform { display: flex; flex-direction: column; gap: 12px; }
+.pf-codeinput { height: 56px; text-align: center; font: 600 28px/1 var(--f); letter-spacing: 0.4em; }
+.pf-lock { position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(40, 40, 44, 0.95); color: var(--ink); }
+.pf-lock svg { width: 13px; height: 13px; }

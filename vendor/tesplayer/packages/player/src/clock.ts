@@ -65,7 +65,6 @@ export function presentationDelaySeconds(
   kind: 'audio' | 'video',
   signedAvOffsetMs: number,
 ): number {
-  // Positive: audio leads, so delay video. Negative: delay audio.
   return kind === 'video'
     ? Math.max(0, signedAvOffsetMs) / 1000
     : Math.max(0, -signedAvOffsetMs) / 1000;

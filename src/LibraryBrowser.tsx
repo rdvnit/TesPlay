@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, Clock, Film, Folder, Radio, Search, Star, Tv, Info } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { Busy, Card, Empty, Row, MediaDetailsContext } from './components';
+import { recall, screenKey, screenWriter } from './screen-cache';
 import { itemKey } from './types';
 import type { Connection, Library, MediaItem, Starred } from './types';
 import {invalidateHomePreview} from './home-library';
@@ -32,19 +33,23 @@ export function SourceBrowser({connection:c,initialParent,initialKind='all',init
   const [kind,setKind]=useState(initialKind==='all'&&c.type==='xtream'?(c.access?.kinds.find(k=>['live','movie','series'].includes(k))||'live'):initialKind);
   const [folders,setFolders]=useState<MediaItem[]>(initialParent?[initialParent]:[]),[category,setCategory]=useState(initialCategory);
   const [draft,setDraft]=useState(props.query),[query,setQuery]=useState(props.query),[page,setPage]=useState(1),[tokens,setTokens]=useState<string[]>([]),[refresh,setRefresh]=useState(0);
-  const [result,setResult]=useState<CatalogResult>({items:[]}),[categories,setCategories]=useState<{id:string;name:string}[]>([]),[busy,setBusy]=useState(true),[error,setError]=useState('');
-  const lastRefresh=useRef(refresh);
   const parent=folders.at(-1);
+  const params=new URLSearchParams({connectionId:c.id,kind,parentId:parent?.id||'',category,q:query,page:String(page)});
+  if(tokens[page-1])params.set('pageToken',tokens[page-1]);
+  const path=`/catalog?${params}`,key=screenKey(path,c),known=recall<CatalogResult>(key);
+  const [result,setResult]=useState<CatalogResult>(known||{items:[]}),[categories,setCategories]=useState<{id:string;name:string}[]>(known?.categories||[]),[busy,setBusy]=useState(!known),[error,setError]=useState('');
+  const lastRefresh=useRef(refresh);
   useEffect(()=>{const timer=setTimeout(()=>{setQuery(draft);setPage(1);setTokens([]);},300);return()=>clearTimeout(timer);},[draft]);
   useEffect(()=>setDraft(props.query),[props.query]);
   useEffect(()=>{
-    const controller=new AbortController();setBusy(true);setError('');
-    const params=new URLSearchParams({connectionId:c.id,kind,parentId:parent?.id||'',category,q:query,page:String(page)});
-    const force=refresh!==lastRefresh.current;if(force)params.set('refresh','1');lastRefresh.current=refresh;
-    if(tokens[page-1])params.set('pageToken',tokens[page-1]);
-    void api<CatalogResult>(`/catalog?${params}`,undefined,undefined,controller.signal).then(r=>{if(!controller.signal.aborted){if(force)invalidateHomePreview(c.id);setResult(r);if(r.categories)setCategories(r.categories);}}).catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+    const controller=new AbortController(),cache=screenWriter();setError('');
+    const force=refresh!==lastRefresh.current;lastRefresh.current=refresh;
+    const hit=force?undefined:recall<CatalogResult>(key);setBusy(!hit);
+    const show=(r:CatalogResult)=>{setResult(r);if(r.categories)setCategories(r.categories);};
+    if(hit)show(hit);
+    void api<CatalogResult>(force?`${path}&refresh=1`:path,undefined,undefined,controller.signal).then(r=>{if(!controller.signal.aborted){if(force)invalidateHomePreview(c.id);show(cache.keep(key,r));}}).catch(e=>{if(controller.signal.aborted)return;if(cache.refused(key,e))setResult({items:[]});setError(errorMessage(e));}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return()=>controller.abort();
-  },[c.id,kind,parent?.id,category,query,page,tokens,refresh]);
+  },[c.id,key,path,refresh]);
   const choose=(id:string)=>{setCategory(id);setPage(1);setTokens([]);};
   const open=(item:MediaItem)=>{if(props.onBrowseSeries&&(item.type==='series'||item.type==='folder'&&!!item.seriesId)){props.onBrowseSeries(item);return;}if(item.type==='folder'||item.type==='series'){setFolders(f=>[...f,item]);choose('');setDraft('');}else props.onOpen(item);};
   const visibleItems=filterYouTubeItems(result.items,props.hideYouTubeShorts||false,props.connections,props.library.progress);
@@ -68,21 +73,31 @@ export function SourceBrowser({connection:c,initialParent,initialKind='all',init
   </div>;
 }
 
+type PlexPage=Partial<CatalogResult>&{hubs?:{id:string;title:string;items:MediaItem[]}[];notes?:string[]};
 function PlexBrowser({connection:c,initialParent,props}:{connection:Connection;initialParent?:MediaItem;props:Props}) {
-  const [sections,setSections]=useState<PlexSection[]>([]),[sectionId,setSectionId]=useState(initialParent?.sectionId||''),[folder,setFolder]=useState<MediaItem|undefined>(initialParent);
+  const sectionsKey=screenKey('sections',c);
+  const [sections,setSections]=useState<PlexSection[]>(()=>recall(sectionsKey)||[]),[sectionId,setSectionId]=useState(initialParent?.sectionId||sections[0]?.id||''),[folder,setFolder]=useState<MediaItem|undefined>(initialParent);
   const [list,setList]=useState<{id:string;title:string}|null>(null),[page,setPage]=useState(1),[draft,setDraft]=useState(props.query),[query,setQuery]=useState(props.query),[refresh,setRefresh]=useState(0);
-  const [hubs,setHubs]=useState<{id:string;title:string;items:MediaItem[]}[]>([]),[result,setResult]=useState<CatalogResult>({items:[]}),[busy,setBusy]=useState(true),[error,setError]=useState(''),[notes,setNotes]=useState<string[]>([]);
-  useEffect(()=>{const controller=new AbortController();void api<{sections:PlexSection[]}>(`/plex/${c.id}/sections`,undefined,undefined,controller.signal).then(r=>{if(controller.signal.aborted)return;setSections(r.sections);setSectionId(id=>r.sections.some(s=>s.id===id)?id:r.sections[0]?.id||'');if(!r.sections.length)setBusy(false);}).catch(e=>{if(!controller.signal.aborted){setError(errorMessage(e));setBusy(false);}});return()=>controller.abort();},[c.id,refresh]);
+  const section=sections.find(s=>s.id===sectionId);
+  const path=list?`/plex/${c.id}/list?${new URLSearchParams({listId:list.id,page:String(page),q:query})}`:folder?`/catalog?${new URLSearchParams({connectionId:c.id,parentId:folder.id,page:String(page),q:query})}`:query?`/catalog?${new URLSearchParams({connectionId:c.id,parentId:section?.folderId||'',page:String(page),q:query})}`:`/plex/${c.id}/hubs?sectionId=${sectionId}`;
+  const key=screenKey(path,c),known=recall<PlexPage>(key);
+  const [shown,setShown]=useState<PlexPage>(known||{}),[busy,setBusy]=useState(!known),[error,setError]=useState('');
+  const [shelfList,setShelfList]=useState<{id:string;title:string}[]>([]);
+  const lastRefresh=useRef(refresh);
+  const hubs=shown.hubs||[],result={items:shown.items||[],hasMore:shown.hasMore},notes=shown.notes||[];
+  useEffect(()=>setShelfList([]),[sectionId]);
+  useEffect(()=>{const controller=new AbortController(),cache=screenWriter();void api<{sections:PlexSection[]}>(`/plex/${c.id}/sections`,undefined,undefined,controller.signal).then(r=>{if(controller.signal.aborted)return;setSections(cache.keep(sectionsKey,r.sections));setSectionId(id=>r.sections.some(s=>s.id===id)?id:r.sections[0]?.id||'');if(!r.sections.length)setBusy(false);}).catch(e=>{if(!controller.signal.aborted){setError(errorMessage(e));setBusy(false);}});return()=>controller.abort();},[c.id,refresh]);
   useEffect(()=>{const t=setTimeout(()=>{setQuery(draft);setPage(1);},300);return()=>clearTimeout(t);},[draft]);
   useEffect(()=>setDraft(props.query),[props.query]);
-  const section=sections.find(s=>s.id===sectionId);
   useEffect(()=>{
     if(!sectionId)return;
-    const controller=new AbortController();setBusy(true);setError('');
-    const request=list?`/plex/${c.id}/list?${new URLSearchParams({listId:list.id,page:String(page),q:query})}`:folder?`/catalog?${new URLSearchParams({connectionId:c.id,parentId:folder.id,page:String(page),q:query})}`:query?`/catalog?${new URLSearchParams({connectionId:c.id,parentId:section?.folderId||'',page:String(page),q:query})}`:`/plex/${c.id}/hubs?sectionId=${sectionId}`;
-    void api<CatalogResult&{hubs?:typeof hubs;notes?:string[]}>(request,undefined,undefined,controller.signal).then(r=>{if(controller.signal.aborted)return;setResult({items:r.items||[],hasMore:r.hasMore});setHubs(r.hubs||[]);setNotes(r.notes||[]);}).catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+    const controller=new AbortController(),cache=screenWriter();setError('');
+    const hit=refresh===lastRefresh.current?recall<PlexPage>(key):undefined;lastRefresh.current=refresh;setBusy(!hit);
+    const show=(r:PlexPage)=>{setShown(r);if(r.hubs?.length)setShelfList(r.hubs.map(({id,title})=>({id,title})));};
+    if(hit)show(hit);
+    void api<PlexPage>(path,undefined,undefined,controller.signal).then(r=>{if(!controller.signal.aborted)show(cache.keep(key,r));}).catch(e=>{if(controller.signal.aborted)return;if(cache.refused(key,e))setShown({});setError(errorMessage(e));}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return()=>controller.abort();
-  },[c.id,sectionId,section?.folderId,folder?.id,list?.id,page,query,refresh]);
+  },[key,path,sectionId,refresh]);
   const choose=(s:PlexSection)=>{setSectionId(s.id);setFolder(undefined);setList(null);setPage(1);setDraft('');};
   const open=(item:MediaItem)=>{if(props.onBrowseSeries&&(item.type==='series'||item.type==='folder'&&!!item.seriesId)){props.onBrowseSeries(item);return;}if(item.type==='folder'||item.type==='series'){setFolder(item);setList(null);setPage(1);setDraft('');}else props.onOpen(item);};
   const more=(hub:{id:string;title:string})=>{setList(hub);setFolder(undefined);setPage(1);setDraft('');};
@@ -90,7 +105,10 @@ function PlexBrowser({connection:c,initialParent,props}:{connection:Connection;i
   const visibleItems=filterYouTubeItems(result.items,props.hideYouTubeShorts||false,props.connections,props.library.progress);
   const ordered=[...sections].sort((a,b)=>Number(starred(props.library,{connectionId:c.id,kind:'section',id:b.id,title:b.title}))-Number(starred(props.library,{connectionId:c.id,kind:'section',id:a.id,title:a.title})));
   return <div className="library-layout">
-    <aside className="library-sidebar" aria-label="Plex libraries"><div className="sidebar-label">Plex libraries</div>{ordered.map(s=><div className="sidebar-category" key={s.id}><button className={`sidebar-link ${s.id===sectionId?'selected':''}`} onClick={()=>choose(s)}>{s.kind==='series'?<Tv size={18}/>:s.kind==='audio'?<Radio size={18}/>:<Film size={18}/>} {s.title}</button><StarsButton value={{connectionId:c.id,kind:'section',id:s.id,title:s.title}} props={props}/></div>)}</aside>
+    <aside className="library-sidebar" aria-label="Plex libraries"><div className="sidebar-label">Plex libraries</div>{ordered.map(s=><div className="sidebar-category" key={s.id}><button className={`sidebar-link ${s.id===sectionId?'selected':''}`} onClick={()=>choose(s)}>{s.kind==='series'?<Tv size={18}/>:s.kind==='audio'?<Radio size={18}/>:<Film size={18}/>} {s.title}</button><StarsButton value={{connectionId:c.id,kind:'section',id:s.id,title:s.title}} props={props}/></div>)}
+      {shelfList.length>0&&section&&<><div className="sidebar-label">Categories</div><button className={`sidebar-link ${!list&&!folder?'selected':''}`} onClick={()=>choose(section)}>All {section.title.toLowerCase()}</button>
+        <div className="sidebar-categories">{shelfList.map(h=><button key={h.id} className={`sidebar-link ${list?.id===h.id?'selected':''}`} onClick={()=>more(h)}>{h.title.endsWith(` in ${section.title}`)?h.title.slice(0,-(section.title.length+4)):h.title}</button>)}</div></>}
+    </aside>
     <div className="library-main"><div className="library-heading"><div><span className="eyebrow">{c.name}</span><h1>{list?.title||folder?.title||section?.title||'Plex'}</h1></div><RefreshButton label="Refresh Plex lists" onRefresh={()=>setRefresh(n=>n+1)}/></div>
       {(list||folder)&&section&&<button className="text-button library-back" onClick={()=>choose(section)}><ArrowLeft size={17}/>Back to {section.title}</button>}
       <SearchBox query={draft} onChange={setDraft}/>
@@ -125,7 +143,7 @@ export default function LibraryBrowser({mode,selectedConnection,initialParent,in
   const visible=filterYouTubeShelves(allShelves,props.hideYouTubeShorts||false,props.connections,props.library.progress).map(s=>({...s,items:s.items.filter(matches)})).filter(s=>s.items.length);
   return <section className="page-section library-page"><div className="library-layout">
     <aside className="library-sidebar" aria-label="Library sources"><div className="sidebar-label">Your sources</div><button className={`sidebar-link ${!filterId?'selected':''}`} onClick={()=>setFilterId('')}>All connections</button>{sources.some(isIptv)&&<button className={`sidebar-link ${filterId==='iptv'?'selected':''}`} onClick={()=>setFilterId('iptv')}><Radio size={18}/>IPTV</button>}{sources.filter(c=>!isIptv(c)).map(c=><button className={`sidebar-link ${filterId===c.id?'selected':''}`} key={c.id} onClick={()=>setFilterId(c.id)}>{c.type==='plex'?<Film size={18}/>:<Folder size={18}/>} {c.name}</button>)}</aside>
-    <div className="library-main"><div className="library-heading"><div><span className="eyebrow">YOUR COLLECTION, TOGETHER</span><h1>{mode==='series'?'TV shows':mode==='live'?'Live TV':'Movies'}</h1><p>Browse your collection by connection.</p></div><RefreshButton label="Refresh all libraries" onRefresh={()=>setRefresh(n=>n+1)}/></div>
+    <div className="library-main"><div className="library-heading"><div><span className="eyebrow">Your collection, together</span><h1>{mode==='series'?'TV shows':mode==='live'?'Live TV':'Movies'}</h1><p>Browse your collection by connection.</p></div><RefreshButton label="Refresh all libraries" onRefresh={()=>setRefresh(n=>n+1)}/></div>
       <SearchBox query={draft} onChange={setDraft}/>
       {sources.map(c=>errors[c.id]&&<div className="home-source-status" role="status" key={c.id}><div><strong>{c.name}</strong><p>{errors[c.id]}</p></div></div>)}
       {visible.map(s=><Row key={s.id} title={s.title} items={s.items} onOpen={props.onOpen} onFavorite={props.onFavorite} isSaved={i=>saved(props.library,i)} progress={i=>progress(props.library,i)} more={()=>setDetail(s)}/>)}

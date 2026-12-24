@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import "./qr.css";
 
-/** QR content is rendered on this device, never sent to a QR service. */
 export default function QrCode({
   value,
   label,

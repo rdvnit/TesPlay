@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme-header-mobile.svg">
-    <img src="docs/assets/readme-header.svg" alt="TesPlay — Your media. Your Tesla screen. A personal cinema, hosted by you." width="1200">
+    <img src="docs/assets/readme-header.svg" alt="TesPlay. Your media. Your Tesla screen. A personal cinema, hosted by you." width="1200">
   </picture>
 </p>
 
@@ -23,58 +23,90 @@
   <sub>Self-hosted &nbsp; / &nbsp; Your own media &nbsp; / &nbsp; No TesPlay subscription</sub>
 </p>
 
-![TesPlay home with a demonstration media library](docs/screenshots/home.png)
+![TesPlay home with a large featured title and rows of demo films](docs/screenshots/home.webp)
 
-> **Try it out on your Tesla screen** — [set up your own instance](#quick-start), open its HTTPS address in your Tesla browser, and sign in with your phone. Use TesPlay only while safely parked, with the vehicle in Park.
+**New in 0.3.0:** a new interface, Jellyfin, Emby, Silo and Channels DVR, a full TV guide with catch-up, and server-side conversion. See the [changelog](CHANGELOG.md#030--2026-12-24).
+
+> **Try it out on your Tesla screen:** [set up your own instance](#quick-start), open its HTTPS address in your Tesla browser, and sign in with your phone. Use TesPlay only while safely parked, with the vehicle in Park.
 
 ## Made for your collection
 
 | Your libraries, together | Your phone, in control |
 | :--- | :--- |
-| Browse movies, shows and live TV. Search connected sources and pick an episode from the title details. | Pair by QR code, browse your library and control playback, seeking, volume and the queue. |
-| **Pick up where you left off**<br>Profiles, My list, history, saved progress and automatic next-episode playback. | **Send it to the screen**<br>Send a direct video/HLS link or a temporary phone upload. Convert supported uploads with FFmpeg. |
-| **Playback that fits the source**<br>TesPlayer supports compatible files, HLS, MPEG-TS and audio, with available track and quality choices. | **A space for your household**<br>Owner-managed accounts, library permissions, encrypted credentials and revocable browser access. |
+| Browse movies, shows and live TV with a guide. One search covers every connected source. | Pair by QR code, browse your library and control playback, seeking, volume and the queue. |
+| **Pick up where you left off**<br>Profiles, My List, history, saved progress and automatic next-episode playback. | **Send it to the screen**<br>Send a direct video/HLS link or a temporary phone upload. Convert supported uploads with FFmpeg. |
+| **Playback that fits the source**<br>TesPlayer plays compatible files, HLS and MPEG-TS in the browser. The server can convert what a screen cannot open. | **A space for your household**<br>Owner-managed accounts, library permissions, parental controls, encrypted credentials and revocable browser access. |
 
-Connect **Plex · Xtream Codes · M3U · Google Drive · Stremio addons · YouTube · Radio**. You supply your own media, accounts and any required service access.
+Connect **Plex · Jellyfin · Emby · Silo · Channels DVR · Xtream Codes · M3U · Google Drive · Stremio addons · YouTube**. You supply your own media, accounts and any required service access.
 
 <details>
 <summary><strong>Explore integrations, playback support and limits</strong></summary>
 
 | Source | Supported capabilities | What you bring |
 | --- | --- | --- |
-| Plex | Libraries, collections, Plex Home selection, Watchlist, progress sync and compatible playback/transcoding | A reachable Plex server and authorized account |
-| Xtream Codes IPTV | Live TV, short EPG, movies, series and selectable categories | Your legally authorized provider URL and credentials |
-| M3U IPTV | Playlist import and grouped channels | Your own authorized playlist; XMLTV guide import is not implemented |
+| Plex | Libraries, collections, Plex Home selection, Watchlist, progress sync and the original file played directly; conversion by Plex is optional in Settings | A reachable Plex server and authorized account |
+| Jellyfin | Movies, shows, collections, search, resume, progress and favorites sync, sound track choice, and the original file played directly; conversion by Jellyfin up to 1080p is optional in Settings | A reachable Jellyfin server (10.9 or later) and a username and password |
+| Emby | The same as Jellyfin, without Quick Connect. Tested against a simulated server only | A reachable Emby server and a username and password |
+| Silo | The same as Jellyfin, without Quick Connect | The address of Silo's Jellyfin-compatible port (8096 by default, not its web page) and a username and password |
+| Channels DVR | Live TV, guide, recorded shows and movies, resume and watched sync, optional quality cap | A Channels DVR server reachable on its local address |
+| Free TV | Built-in list of official free 24/7 news channels, on by default | Nothing; streams come from the broadcasters and may be region-limited |
+| Xtream Codes IPTV | Live TV, TV guide, catch-up where the provider keeps an archive, movies, series and selectable categories | Your legally authorized provider URL and credentials |
+| M3U IPTV | Playlist import, grouped channels, the playlist's own XMLTV guide (or one you add) and catch-up where the playlist describes it | Your own authorized playlist |
 | Google Drive | OAuth, folder browsing and streaming supported media | Your Google OAuth web client and enabled Drive API |
 | Stremio addons | Account/QR linking or configured addon links, catalogs, search, episodes and direct HTTP(S)/HLS sources | Authorized addons and any access they require; raw torrents and DRM sources are unsupported |
-| YouTube | Search, Google-authorized channel subscriptions/playlists and optional TesPlayer playback | Data API key or OAuth client for browsing; optional yt-dlp resolver for playback |
-| Radio | Station search, favorites and audio playback | A reachable, compatible station stream |
+| YouTube | Search, channel subscriptions and playlists, an optional Home feed and optional TesPlayer playback | Data API key or OAuth client for browsing; optional yt-dlp resolver for playback |
 
-Service availability, codecs, provider quotas and simultaneous-stream limits still apply. Native Crunchyroll, Jellyfin/Emby adapters, DRM playback and general screen mirroring are not implemented. Existing server-folder connections remain supported, but Local/SMB is not offered as a new connection in the UI.
+Service availability, codecs, provider quotas and simultaneous-stream limits still apply. Native Crunchyroll, DRM playback and general screen mirroring are not implemented. Existing server-folder connections remain supported, but Local/SMB is not offered as a new connection in the UI.
 
-TesPlayer uses WebCodecs, canvas and Web Audio. Plex can provide compatibility transcoding. Recognized Tesla rear-screen browser/display combinations open a remote-first interface; support depends on vehicle firmware and browser capabilities.
+TesPlayer uses WebCodecs, canvas and Web Audio. When a screen cannot decode a file, the media server or TesPlay's own FFmpeg can convert it if you allow that in Settings. Recognized Tesla rear-screen browser/display combinations open a remote-first interface; support depends on vehicle firmware and browser capabilities.
 
-Run on Node.js with SQLite or use Docker Compose on a Mac, Linux host or 64-bit Raspberry Pi. The player source is bundled, so there is no second repository to clone. The maintainer has tested six Intel/AMD Tesla configurations; see [tested vehicles](docs/compatibility.md). Raspberry Pi hardware has not been verified.
+Run on Node.js with SQLite or use Docker Compose on a Mac, Linux host or 64-bit Raspberry Pi. The player source is bundled, so there is no second repository to clone. The maintainer tested six Intel/AMD Tesla configurations with earlier versions; see [tested vehicles](docs/compatibility.md). Raspberry Pi hardware has not been verified.
 
 </details>
 
 ## Screenshots
 
+### Title details
+
+![A film page with its backdrop, file details and playback choices](docs/screenshots/details.webp)
+
+### Live TV
+
+![The TV guide with demo channels and programmes](docs/screenshots/live-guide.webp)
+
 <details>
-<summary><strong>Take a closer look — library, connections and phone</strong></summary>
+<summary><strong>More screens: library, search, player, profiles, Settings and phone</strong></summary>
 
-### Browse your collection
+**Movies**
 
-![Movie browsing with a source filter and demo posters](docs/screenshots/library.png)
+![Movie browsing with demo posters](docs/screenshots/library.webp)
 
-### Connect your services
+**Channel grid**
 
-![Settings with the supported connection options](docs/screenshots/connections.png)
+![Live TV channels as a grid of logo tiles](docs/screenshots/live-grid.webp)
 
-### Choose from your phone
+**Search**
+
+![Search results from several demo sources](docs/screenshots/search.webp)
+
+**Player**
+
+![The player controls over a demo video](docs/screenshots/player.webp)
+
+**Who's watching?**
+
+![The full-screen profile picker](docs/screenshots/profiles.webp)
+
+**Sources in Settings**
+
+![Settings with the connected sources and a QR code for adding one from a phone](docs/screenshots/connections.webp)
+
+**On your phone**
 
 <p align="center">
-  <img src="docs/screenshots/phone.png" alt="Title details and playback settings on a narrow phone display" width="280">
+  <img src="docs/screenshots/phone.webp" alt="Title details on a phone" width="280">
+  &nbsp;
+  <img src="docs/screenshots/remote-library.webp" alt="Browsing the library from the phone remote" width="280">
 </p>
 
 </details>
@@ -95,21 +127,21 @@ docker compose up -d --build app
 docker compose logs app
 ```
 
-**Then open [localhost:4174](http://127.0.0.1:4174).** Use the setup code in the logs to create the owner account with a password of at least 12 characters. Add your services in **Settings → Connections** and other people in **Settings → Household accounts**.
+**Then open [localhost:4174](http://127.0.0.1:4174).** Use the setup code in the logs to create the owner account with a password of at least 12 characters. Add your services in **Settings → Sources** and other people in **Settings → Accounts**.
 
 > **Connecting your car or phone?** The default port is available only on the host computer. Continue with [Tesla setup](#on-your-tesla) to configure reachable HTTPS access.
 
 <details>
 <summary><strong>Storage and Docker defaults</strong></summary>
 
-SQLite and the encryption key persist in the `aperture-data` Docker volume. The `./media` folder is mounted read-only at `/media`. Docker includes FFmpeg/FFprobe for temporary phone-video conversion. Keep the host running while you use TesPlay.
+SQLite and the encryption key persist in the `aperture-data` Docker volume. The `./media` folder is mounted read-only at `/media`. Docker includes FFmpeg/FFprobe for stream and phone-video conversion, with a 1 GiB scratch area in memory. Keep the host running while you use TesPlay.
 
 </details>
 
 <details>
 <summary><strong>Prefer Node.js? Install without Docker</strong></summary>
 
-Use **Node.js 22.13 or newer**, npm and Git. Install FFmpeg/FFprobe separately if you want phone-video conversion. Node's built-in SQLite may print an experimental-feature notice on some supported versions.
+Use **Node.js 22.13 or newer**, npm and Git. Install FFmpeg/FFprobe separately if you want stream or phone-video conversion. Node's built-in SQLite may print an experimental-feature notice on some supported versions.
 
 ```sh
 git clone https://github.com/rdvnit/TesPlay.git
@@ -133,7 +165,7 @@ Both devices must be able to reach the same installation. Playback needs a secur
 2. In your private `.env`, set `PUBLIC_URL=https://media.example.com`. This exact browser origin controls QR links, OAuth callbacks and secure cookies.
 3. Set `TRUST_PROXY=1` only when there is one trusted proxy hop and the app's origin is reachable solely through it. Otherwise retain the default `0` or configure your actual trusted proxy topology.
 4. Restart the app: `docker compose up -d app` for Docker, or restart `npm start` for Node. Use the HTTPS address to sign in once HTTPS is configured.
-5. Open the same address in the Tesla browser **while parked**. Choose **Sign in with your phone**, scan the QR, compare the displayed code and approve the screen. Pair playback controls through **Settings → Account → Pair a phone with this screen**.
+5. Open the same address in the Tesla browser **while parked**. Choose **Sign in with your phone**, scan the QR, compare the displayed code and approve the screen. Pair playback controls through **Settings → Accounts → Pair a phone**.
 
 <details>
 <summary><strong>Cloudflare Tunnel, Access and proxy details</strong></summary>
@@ -179,17 +211,17 @@ The YouTube video supplies the launch link. Opening TesPlay this way does **not*
 
 | Pair your phone | Ready to choose a title |
 | :--- | :--- |
-| ![TesPlay rear-screen interface waiting for a phone to scan the pairing QR](docs/screenshots/rear-pairing.png) | ![TesPlay rear screen after the phone has connected](docs/screenshots/rear-connected.png) |
+| ![TesPlay rear-screen interface waiting for a phone to scan the pairing QR](docs/screenshots/rear-pairing.webp) | ![TesPlay rear screen after the phone has connected](docs/screenshots/rear-connected.webp) |
 
 <p align="center">
-  <img src="docs/screenshots/rear-phone-remote.png" alt="TesPlay phone remote paired with the rear screen" width="280">
+  <img src="docs/screenshots/rear-phone-remote.webp" alt="TesPlay phone remote paired with the rear screen" width="280">
 </p>
 
 <sub>Interface previews use a disposable demo installation with simulated rear-screen browser properties. The QR points to a nonfunctional example address. Browser controls and link-opening behavior can vary with vehicle firmware.</sub>
 
 ## Tested vehicles
 
-The maintainer reports **no issues** on the following configurations:
+The maintainer reported **no issues** with earlier versions on the following configurations. Results for 0.3.0 have not been recorded yet.
 
 | Vehicle | Model year | Processor |
 | :--- | :--- | :--- |
@@ -222,6 +254,7 @@ supply media or unauthorized content.
 | :--- | :--- |
 | QR sign-in, profiles, playlists and rear-screen help | [User guide](docs/usage.md) |
 | HTTPS, Google OAuth, backups and moving hosts | [Deployment guide](docs/deployment.md) |
+| Menus, Settings and the phone remote | [Navigation](docs/navigation.md) |
 | The bundled player and supported playback paths | [TesPlayer integration](docs/tesplayer.md) |
 
 <a name="optional-youtube-resolver"></a>
@@ -237,11 +270,11 @@ docker compose --profile youtube up -d --build
 docker compose --profile youtube --profile tunnel up -d --build
 ```
 
-The resolver runs privately on the Compose network and does not publish a host port. Browsing still needs your own YouTube Data API key or Google OAuth client. OAuth enables channel subscriptions and playlists; YouTube account watch history and Home recommendations are not imported.
+The resolver runs privately on the Compose network and does not publish a host port. Browsing still needs your own YouTube Data API key or Google OAuth client. OAuth enables channel subscriptions and playlists. The YouTube page can also show your Home suggestions after a separate phone sign-in; that route is unofficial and can stop working. YouTube watch history is not imported.
 
 For a native install, install [yt-dlp with its default extras](https://github.com/yt-dlp/yt-dlp#installation), set `YOUTUBE_ENABLED=true` in `.env` and restart the server. Set `YT_DLP_PATH` if needed. The Docker resolver version is pinned through `YT_DLP_VERSION` in `.env.example`; upstream changes can require updating it. Restricted or unresolved videos may fail.
 
-Google Drive and YouTube OAuth require your own Google web client, the relevant enabled API and exact redirect URIs: `https://media.example.com/api/drive/callback` and `https://media.example.com/api/youtube/callback`. Configure clients through Connections or the installation-level `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. See [Google OAuth setup](docs/deployment.md#google-drive-oauth).
+Google Drive and YouTube OAuth require your own Google web client, the relevant enabled API and exact redirect URIs: `https://media.example.com/api/drive/callback` and `https://media.example.com/api/youtube/callback`. Configure clients in **Settings → Sources** or through the installation-level `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. See [Google OAuth setup](docs/deployment.md#google-drive-oauth).
 
 </details>
 
@@ -263,6 +296,8 @@ To update an installation after making a backup:
 ```sh
 git pull --ff-only
 docker compose up -d --build app
+# With YouTube playback, rebuild both together:
+# docker compose --profile youtube up -d --build
 # Native alternative:
 # npm ci && npm run build && npm start
 ```

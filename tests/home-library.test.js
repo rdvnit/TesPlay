@@ -158,3 +158,16 @@ test('Home preview survives a reload, isolates identities and invalidates change
   assert.deepEqual(readHomePreview('owner:profile',c,[],storage),result);
   values.set('tesplay:home:v1:owner:profile','invalid JSON');assert.equal(readHomePreview('owner:profile',c,[],storage),undefined);
 });
+test('the saved Home preview outlives the browser session for one profile only and can be cleared',async()=>{
+  const {readHomePreview,writeHomePreview,keepHomePreview,clearSavedHomePreviews,invalidateHomePreview}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  const values=new Map([['other','kept']]),storage={get length(){return values.size;},key:index=>[...values.keys()][index]??null,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+  const c=connection('xtream'),result={shelves:[{id:'xtream:movie',title:'Films',connectionId:c.id,items:[item('Saved film','movie',c.id)]}],issues:[]};
+  const save=identity=>writeHomePreview(identity,c,[],result,keepHomePreview(identity,storage)),read=identity=>readHomePreview(identity,c,[],keepHomePreview(identity,storage));
+  save('owner:one');assert.deepEqual(read('owner:one'),result);assert.equal(read('owner:two'),undefined);
+  save('owner:two');assert.equal(read('owner:one'),undefined);assert.deepEqual(read('owner:two'),result);
+  const originals=[globalThis.sessionStorage,globalThis.localStorage];
+  Object.defineProperty(globalThis,'sessionStorage',{value:storage,configurable:true,writable:true});Object.defineProperty(globalThis,'localStorage',{value:storage,configurable:true,writable:true});
+  invalidateHomePreview(c.id);[globalThis.sessionStorage,globalThis.localStorage]=originals;
+  assert.equal(read('owner:two'),undefined);save('owner:two');
+  clearSavedHomePreviews(storage);assert.deepEqual([...values],[['other','kept']]);
+});

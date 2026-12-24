@@ -1,4 +1,8 @@
-// Resume sound synchronously in the selecting tap, before lazy imports or requests.
+import { artTitle, mediaLine } from './home-rows';
+import { mediaInfo, mediaSource } from './media-source';
+import { readScreenPreferences } from './screen-preferences';
+import type { MediaItem } from './types';
+
 let context: AudioContext | undefined;
 export function getPlaybackAudio() {
   if(!context || context.state==='closed') {
@@ -7,7 +11,10 @@ export function getPlaybackAudio() {
   }
   return context;
 }
-export function beginPlaybackGesture() {
-  try { const audio=getPlaybackAudio(); if(audio && audio.state!=='running')void audio.resume().catch(()=>{}); } catch { /* The player offers a sound button when this browser needs another gesture. */ }
+export function beginPlaybackGesture(item?: MediaItem) {
+  try { const audio=getPlaybackAudio(); if(audio && audio.state!=='running')void audio.resume().catch(()=>{}); } catch { void 0; }
+  if(!readScreenPreferences().carAudioControls)return;
+  if(item)mediaSource.open(mediaInfo(artTitle(item),mediaLine(item),[item.poster,item.backdrop],location.href));
+  mediaSource.prime();
 }
 export function closePlaybackAudio() {const previous=context;context=undefined;void previous?.close().catch(()=>{});}

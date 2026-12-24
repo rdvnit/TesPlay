@@ -23,7 +23,7 @@ export default function SavedConnections({ connections, busy, onTest, onEdit, on
             </div>
             <div className="connection-title">
               <h3>{c.name}</h3>
-              <p>{c.shared && 'Shared with you · '}{['xtream','m3u'].includes(c.type) && Array.isArray(c.loadedCategories) ? `${c.loadedCategories.length} categories loaded · IPTV bundle` : c.summary || c.type}</p>
+              <p>{c.shared && !c.builtIn && 'Shared with you · '}{['xtream','m3u'].includes(c.type) && Array.isArray(c.loadedCategories) ? `${c.loadedCategories.length} categories loaded · IPTV bundle` : c.summary || c.type}</p>
             </div>
             <div className="connection-actions">
               {!c.shared && <>

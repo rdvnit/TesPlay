@@ -1,10 +1,17 @@
 import { randomBytes, createHash } from "node:crypto";
 import { providerError } from "./media.js";
 
+export const deviceYouTubeAccount = (token) => async (req, c) =>
+  c?.type === "youtube" && c.config?.oauthClient === "device" && c.config.refreshToken && c.config.googleSub
+    ? { accessToken: await token(req, c), accountId: c.config.googleSub }
+    : null;
+
 export function createGoogleAuth({ fetchData, saveConfig, getConnection }) {
   const oauthStates = new Map();
   const googleRefreshes = new Map();
-  const clientConfig=c=>({...c,config:{...c.config,clientId:c.config.clientId || process.env.GOOGLE_CLIENT_ID,clientSecret:c.config.clientSecret || process.env.GOOGLE_CLIENT_SECRET}});
+  const clientConfig=c=>c.config.oauthClient==='device'
+    ? {...c,config:{...c.config,clientId:process.env.GOOGLE_DEVICE_CLIENT_ID,clientSecret:process.env.GOOGLE_DEVICE_CLIENT_SECRET}}
+    : {...c,config:{...c.config,clientId:c.config.clientId || process.env.GOOGLE_CLIENT_ID,clientSecret:c.config.clientSecret || process.env.GOOGLE_CLIENT_SECRET}};
   function tokenConfig(c, tokens) {
     return {
       accessToken: tokens.access_token,
@@ -13,8 +20,6 @@ export function createGoogleAuth({ fetchData, saveConfig, getConnection }) {
     };
   }
   async function googleToken(req, c) {
-    // Read the latest encrypted settings before reusing or refreshing a token.
-    // Other requests may already have persisted a rotated refresh token.
     c=clientConfig(getConnection(req, c.id));
     if (c.config.accessToken && Number(c.config.expiresAt) > Date.now() + 60000)
       return c.config.accessToken;
@@ -41,6 +46,9 @@ export function createGoogleAuth({ fetchData, saveConfig, getConnection }) {
             }).toString(),
           });
         } catch (error) {
+          if (error?.oauthCode === 'invalid_grant' && c.config.oauthClient === 'device') throw providerError(
+            'Google authorization for YouTube has expired or was revoked. Sign in with Google on the screen again to renew it.', 409,
+          );
           if (error?.oauthCode === 'invalid_grant') throw providerError(
             `Google authorization for ${c.type === 'youtube' ? 'YouTube' : 'Drive'} has expired or was revoked. Open Connections and reconnect your Google account.`, 409,
           );
@@ -75,6 +83,8 @@ export function createGoogleAuth({ fetchData, saveConfig, getConnection }) {
         route(async (req, res) => {
           const c = clientConfig(connection(req, req.query.connectionId, type));
           if (c.shared) throw providerError('Only the connection owner can authorize this shared connection.', 403);
+          if (c.config.oauthClient === 'device')
+            throw providerError('This YouTube connection comes from Sign in with Google on the screen. Sign in with Google again to renew it.', 409);
           if (!c.config.clientId || !c.config.clientSecret)
             throw providerError(
               "Google sign-in is not configured on this server yet.",
@@ -134,7 +144,6 @@ export function createGoogleAuth({ fetchData, saveConfig, getConnection }) {
             pending.expires < Date.now()
           )
             throw providerError("Google authorization expired. Start again.");
-          // A callback from another browser cannot consume the owner's pending login.
           oauthStates.delete(state);
           if (req.query.error || !req.query.code)
             throw providerError("Google authorization was not completed.");

@@ -33,12 +33,11 @@ function youtubeShortsUrl(item: MediaItem): boolean {
       const url = new URL(value);
       if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(url.hostname.toLowerCase())
         && /^\/shorts\/[^/]+\/?$/i.test(url.pathname)) return true;
-    } catch { /* Relative media endpoints and absent URLs do not identify Shorts. */ }
+    } catch {}
   }
   return false;
 }
 
-/** Discovery visibility; explicit playback and saved library data remain independent. */
 export function youtubeItemVisible(item: MediaItem, hide: boolean, connections: Connection[] = []): boolean {
   if (!hide || item.type !== 'video') return true;
   const shortsUrl = youtubeShortsUrl(item);
@@ -46,7 +45,6 @@ export function youtubeItemVisible(item: MediaItem, hide: boolean, connections: 
     || connections.some(connection => connection.id === item.connectionId && connection.type === 'youtube');
   if (!youtube) return true;
   if (shortsUrl || shortKinds.has(item.contentKind?.trim().toLowerCase() || '')) return false;
-  // Unknown length stays visible. A short ordinary upload also matches this heuristic.
   return !(knownDuration(item.duration) && item.duration <= 180);
 }
 

@@ -74,6 +74,12 @@ export const PlayerPolicySchema = z.object({
   maxBufferedBytes: z.number().int().min(1_048_576).max(536_870_912),
   maxVideoFrames: z.number().int().min(2).max(240),
   maxAudioSeconds: z.number().min(0.25).max(60),
+  bufferAheadSeconds: z.number().min(1).max(300),
+  bufferBehindSeconds: z.number().min(0).max(300),
+  maxPacketBufferBytes: z.number().int().min(1_048_576).max(536_870_912),
+  rebufferSeconds: z.number().min(0).max(30),
+  repeatRebufferSeconds: z.number().min(0).max(60),
+  networkPatienceMs: z.number().int().min(0).max(600_000),
 });
 
 export const DEFAULT_PLAYER_POLICY: z.infer<typeof PlayerPolicySchema> = {
@@ -98,6 +104,12 @@ export const DEFAULT_PLAYER_POLICY: z.infer<typeof PlayerPolicySchema> = {
   maxBufferedBytes: 67_108_864,
   maxVideoFrames: 12,
   maxAudioSeconds: 8,
+  bufferAheadSeconds: 40,
+  bufferBehindSeconds: 30,
+  maxPacketBufferBytes: 100_663_296,
+  rebufferSeconds: 3,
+  repeatRebufferSeconds: 6,
+  networkPatienceMs: 120_000,
 };
 
 export const PlayerLoadRequestSchema = z.object({
@@ -123,6 +135,8 @@ export const PlayerDiagnosticsSchema = z.object({
   droppedFrames: z.number().int().nonnegative(),
   videoQueueDepth: z.number().int().nonnegative(),
   audioQueueSeconds: z.number().nonnegative(),
+  bufferedAheadSeconds: z.number().nonnegative(),
+  bufferedBehindSeconds: z.number().nonnegative(),
   audioContextState: z.enum(['unavailable', 'suspended', 'running', 'closed']),
   signedAvOffsetMs: z.number().int(),
   measuredAvDriftMs: z.number().nullable(),
@@ -161,7 +175,6 @@ export const PlayerSnapshotSchema = z.object({
   muted: z.boolean(),
   audioUnlocked: z.boolean(),
   rotationDegrees: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-  // Older snapshots omit this field; consumers interpret absence as fit.
   aspectMode: PlayerAspectModeSchema.optional(),
   qualities: z.array(QualityRenditionSchema),
   selectedQualityId: z.string().nullable(),

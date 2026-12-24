@@ -1,4 +1,6 @@
 import http from "node:http";
+import { readArtwork } from "./title-artwork.js";
+import { subtitleText } from "../shared/subtitle-text.js";
 import https from "node:https";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -6,10 +8,9 @@ import { randomBytes, createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 
-// Pool by origin AND the validated DNS address. A later DNS answer cannot
-// reuse a socket to an address that the current request did not authorize.
 class PinnedHttpAgent extends http.Agent { getName(options) { return `${super.getName(options)}:${options.validatedAddress}`; } }
 class PinnedHttpsAgent extends https.Agent { getName(options) { return `${super.getName(options)}:${options.validatedAddress}`; } }
 const poolOptions={keepAlive:true,maxSockets:12,maxFreeSockets:4,timeout:45000};
@@ -26,7 +27,6 @@ function redirectedHeaders(headers, from, to) {
 }
 const hostnameOf = (u) => u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
 
-// Treat IPv4-mapped IPv6 exactly like IPv4, including hexadecimal notation.
 export function addressClass(address) {
   let a = address.toLowerCase().split("%")[0];
   if (isIP(a) === 6) a = new URL(`http://[${a}]`).hostname.slice(1, -1);
@@ -99,7 +99,6 @@ export function validateRemoteUrl(input) {
   return u;
 }
 
-/** Resolve and pin the address used by the socket; every redirect is checked again. */
 export async function requestRemote(input, options = {}, depth = 0) {
   options.signal?.throwIfAborted();
   const u = validateRemoteUrl(input);
@@ -172,7 +171,6 @@ export async function requestRemote(input, options = {}, depth = 0) {
       throw providerError("The provider returned too many redirects.", 502);
     const next = validateRemoteUrl(new URL(response.headers.location, u));
     const forwardedHeaders = redirectedHeaders(headers, u, next);
-    // Never replay an OAuth POST body to another origin.
     if (options.body && next.origin !== u.origin)
       throw providerError("Unexpected authentication redirect.", 502);
     return requestRemote(
@@ -191,7 +189,7 @@ export async function requestRemote(input, options = {}, depth = 0) {
   return response;
 }
 
-export async function readBody(stream, max = 16 * 1024 * 1024) {
+export async function readBytes(stream, max = 16 * 1024 * 1024) {
   const parts = [];
   let size = 0;
   for await (const chunk of stream) {
@@ -202,7 +200,11 @@ export async function readBody(stream, max = 16 * 1024 * 1024) {
     }
     parts.push(chunk);
   }
-  return Buffer.concat(parts).toString("utf8");
+  return Buffer.concat(parts);
+}
+
+export async function readBody(stream, max) {
+  return (await readBytes(stream, max)).toString("utf8");
 }
 
 export async function remoteData(url, options = {}) {
@@ -210,8 +212,6 @@ export async function remoteData(url, options = {}) {
   if (response.statusCode < 200 || response.statusCode >= 300) {
     let oauthCode;
     if (options.oauthToken) {
-      // OAuth errors need an actionable classification, never Google's raw body,
-      // which may contain client credentials or other private provider details.
       try {
         const data = JSON.parse(await readBody(response, 16 * 1024));
         if (['invalid_grant', 'invalid_client'].includes(data.error)) oauthCode = data.error;
@@ -295,12 +295,61 @@ export function rewriteHls(text, base, register) {
     .join("\n");
 }
 
+function capChannelsMaster(text, {cap, width, height}) {
+  const lines = text.split(/\r?\n/), output = [];
+  let selected = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('#EXT-X-I-FRAME-STREAM-INF:')) continue;
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) { output.push(line); continue; }
+    const uri = lines[++i]?.trim();
+    if (!uri || uri.startsWith('#')) throw providerError('Channels DVR returned an invalid variant.', 502);
+    if (selected) continue;
+    selected = true;
+    const variant = new URL(uri, 'https://playlist.invalid/');
+    const controlled = new Set(['resolution', 'bitrate', 'abitrate', 'achannels']);
+    const query = variant.search.slice(1).split('&').filter(part =>
+      !controlled.has(new URLSearchParams(part).keys().next().value));
+    query.push(`resolution=${height}`, `bitrate=${Math.max(300, Math.floor(cap * 0.85) - 2 * 128)}`, 'abitrate=128');
+    const rewrittenUri = uri.split(/[?#]/)[0] + '?' + query.filter(Boolean).join('&');
+    let info = line.replace(/([:,])BANDWIDTH=[^,]*/, `$1BANDWIDTH=${cap * 1000}`)
+      .replace(/([:,])RESOLUTION=[^,]*/, `$1RESOLUTION=${width}x${height}`)
+      .replace(/,AVERAGE-BANDWIDTH=[^,]*/g, '');
+    if (!/[:,]BANDWIDTH=/.test(info)) info += `,BANDWIDTH=${cap * 1000}`;
+    if (!/[:,]RESOLUTION=/.test(info)) info += `,RESOLUTION=${width}x${height}`;
+    output.push(info, rewrittenUri);
+  }
+  if (!selected) throw providerError('Channels DVR did not return a quality variant.', 502);
+  return output.join('\n');
+}
+
 export function subtitleToVtt(text) {
   if (text.trimStart().startsWith("WEBVTT")) return text;
   return (
     "WEBVTT\n\n" +
     text.replace(/^\uFEFF/, "").replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")
   );
+}
+
+const shorten = (id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) ? `~${Buffer.from(id.replaceAll("-", ""), "hex").toString("base64url")}`
+  : /^[0-9a-f]{64}$/.test(id) ? `=${Buffer.from(id, "hex").toString("base64url")}` : id;
+const lengthen = (id) => {
+  if (!/^[~=]/.test(id)) return id;
+  const hex = Buffer.from(id.slice(1), "base64url").toString("hex");
+  return id[0] === "=" ? hex : hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+};
+const packedFields = new Set(["kind", "expires", "userId", "profileId", "connectionId", "identity", "access", "url", "headers", "allowedPrivateHosts"]);
+function packArtwork(record) {
+  if (Object.keys(record).some((name) => record[name] !== undefined && !packedFields.has(name))) return { ...record, expires: null };
+  const { userId, profileId, connectionId, identity, access, url, headers, allowedPrivateHosts } = record;
+  return [url, shorten(userId), shorten(profileId), connectionId ? shorten(connectionId) : 0, identity ? shorten(identity) : 0,
+    access || 0, allowedPrivateHosts?.length ? allowedPrivateHosts : 0, headers === "plex" || Object.keys(headers || {}).length ? headers : 0];
+}
+function unpackArtwork(value) {
+  if (!Array.isArray(value)) return value;
+  const [url, userId, profileId, connectionId, identity, access, allowedPrivateHosts, headers] = value;
+  return { kind: "artwork", url, userId: lengthen(userId), profileId: lengthen(profileId), connectionId: connectionId ? lengthen(connectionId) : undefined,
+    identity: identity ? lengthen(identity) : null, access: access || undefined, allowedPrivateHosts: allowedPrivateHosts || [], headers: headers || {} };
 }
 
 export const mediaTypes = {
@@ -319,8 +368,47 @@ export const mediaTypes = {
   ".srt": "application/x-subrip",
 };
 
-export function createMediaService(ctx) {
+export function createArtworkCache({ maxBytes = 32 * 1024 * 1024, maxItem = 1024 * 1024, lifetime = 6 * 3600000, now = Date.now } = {}) {
+  const pictures = new Map();
+  let size = 0;
+  const forget = (key) => {
+    size -= pictures.get(key)?.body.length || 0;
+    pictures.delete(key);
+  };
+  return {
+    key: ({ url, headers, allowedPrivateHosts }) => createHash("sha256").update(JSON.stringify([url, headers, allowedPrivateHosts])).digest("base64url"),
+    open(key) {
+      const picture = pictures.get(key);
+      if (!picture) return;
+      if (picture.expires <= now()) return forget(key);
+      pictures.delete(key);
+      pictures.set(key, picture);
+      return Object.assign(Readable.from([picture.body]), { statusCode: 200, headers: picture.headers, finalUrl: picture.finalUrl });
+    },
+    keep(key, response) {
+      const { headers, finalUrl } = response;
+      if (!(Number(headers["content-length"]) <= maxItem)) return;
+      const parts = [];
+      response.on("data", (part) => parts.push(part));
+      response.once("end", () => {
+        const body = Buffer.concat(parts);
+        if (!body.length || body.length !== Number(headers["content-length"])) return;
+        forget(key);
+        pictures.set(key, { body, finalUrl, expires: now() + lifetime,
+          headers: Object.fromEntries(["content-type", "content-length", "accept-ranges", "etag", "last-modified"].filter((name) => headers[name]).map((name) => [name, headers[name]])) });
+        size += body.length;
+        while (size > maxBytes) forget(pictures.keys().next().value);
+      });
+    },
+  };
+}
+
+export function createMediaService(ctx, { requestRemote: requestArtwork = requestRemote } = {}) {
+  const artworkCache = createArtworkCache();
   const resources = new Map();
+  const artworkLinks = new Map();
+  const channelsSession = item => item.kind === 'hls' &&
+    /^\/(devices\/ANY\/channels\/\d{1,5}(\.\d{1,3})?|dvr\/files\/\d{1,10})\/hls$/.test(item.channelsSessionPath || '');
   const socketOwners = new WeakMap();
   const watchedSockets = new WeakSet();
   const unavailableArtwork = (res) => res.status(200)
@@ -329,6 +417,7 @@ export function createMediaService(ctx) {
     .type("image/svg+xml")
     .send('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="720" viewBox="0 0 480 720"><rect width="480" height="720" fill="#17202b"/><g transform="translate(192 312)" fill="none" stroke="#64758a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12" width="88" height="72" rx="10"/><path d="M36 12v72m24-72v72M4 36h32m24 0h32M4 60h32m24 0h32"/></g></svg>');
   function identity(connection, profileId) {
+    if (connection?.type === 'channels') return createHash('sha256').update(connection.config.url || '').digest('hex');
     if (connection?.type === 'stremio') return createHash('sha256').update(JSON.stringify([connection.config.authKey || '', (connection.config.addons || []).map(a => [a.key, a.url, a.enabled])])).digest('hex');
     if (connection?.type !== "plex") return null;
     return createHash("sha256")
@@ -360,11 +449,17 @@ export function createMediaService(ctx) {
       identity: identity(connection, profileId),
       expires: now + 12 * 3600000,
     };
-    // Artwork is referenced by saved library items. An authenticated, encrypted
-    // descriptor survives a server restart without writing credentials in those items.
-    if (resource.kind === "artwork" && ctx.sealMedia)
-      return `/api/media/a_${ctx.sealMedia({ ...record, expires: null })}`;
-    // Keep playback tickets separate from the reserved a_ artwork descriptors.
+    if (resource.kind === "artwork" && ctx.sealMedia) {
+      const plexSignIn = connection?.type === "plex" && ctx.plexArtworkHeaders && record.headers?.["X-Plex-Token"];
+      const artwork = packArtwork(plexSignIn ? { ...record, headers: "plex" } : record), key = JSON.stringify(artwork);
+      let link = artworkLinks.get(key);
+      if (!link) {
+        link = `/api/media/a_${ctx.sealMedia(artwork)}`;
+        if (artworkLinks.size >= 5000) artworkLinks.delete(artworkLinks.keys().next().value);
+        artworkLinks.set(key, link);
+      }
+      return link;
+    }
     const id = `m_${randomBytes(24).toString("base64url")}`;
     resources.set(id, record);
     return `/api/media/${id}`;
@@ -376,10 +471,9 @@ export function createMediaService(ctx) {
         req.params.token.startsWith("a_") &&
         ctx.openMedia &&
         req.params.token.length < 12000
-          ? ctx.openMedia(req.params.token.slice(2))
+          ? unpackArtwork(ctx.openMedia(req.params.token.slice(2)))
           : resources.get(req.params.token);
     } catch {
-      /* Invalid encrypted descriptors behave like unknown links. */
     }
     if (
       !item ||
@@ -400,9 +494,10 @@ export function createMediaService(ctx) {
     if(connection && item.access && ctx.assertAccess) ctx.assertAccess(req,connection,item.access);
     if (item.identity !== identity(connection, ctx.getProfileId(req)))
       throw providerError(
-        connection?.type === 'stremio' ? 'Your Stremio connection changed. Open the title again.' : "The selected Plex profile changed. Open the title again.",
+        connection?.type === 'channels' ? 'Your Channels DVR connection changed. Open the title again.' : connection?.type === 'stremio' ? 'Your Stremio connection changed. Open the title again.' : "The selected Plex profile changed. Open the title again.",
         404,
       );
+    if (item.headers === "plex") item.headers = ctx.plexArtworkHeaders(req, connection);
     return {item, connection};
   }
   async function heartbeatHandler(req, res, next) {
@@ -410,20 +505,29 @@ export function createMediaService(ctx) {
     res.once('close', () => {if (!res.writableFinished) controller.abort();});
     try {
       const {item, connection} = authorizedResource(req);
-      if (connection?.type !== 'plex' || item.kind !== 'hls' || !/^[a-f0-9]{24}$/.test(item.plexSessionId || ''))
+      if (item.transcode && ctx.transcoder?.touch(req.params.token)) {
+        item.expires = Date.now() + 12 * 3600000;
+        return res.set('Cache-Control', 'private, no-store').json({ok: true});
+      }
+      const channels = connection?.type === 'channels' && channelsSession(item);
+      if (!channels && (connection?.type !== 'plex' || item.kind !== 'hls' || !/^[a-f0-9]{24}$/.test(item.plexSessionId || '')))
         throw providerError('This media does not have a Plex transcode session.', 400);
-      const url = new URL('/video/:/transcode/universal/ping', connection.config.url);
-      url.searchParams.set('session', item.plexSessionId);
+      const url = new URL(channels ? item.channelsSessionPath : '/video/:/transcode/universal/ping', validateRemoteUrl(connection.config.url));
+      if (!channels) url.searchParams.set('session', item.plexSessionId);
       item.controllers ??= new Set();
       item.controllers.add(controller);
       res.once('close', () => item.controllers.delete(controller));
-      const response = await requestRemote(url.toString(), {
-        headers: item.headers, allowedPrivateHosts: item.allowedPrivateHosts,
-        timeout: 10000, signal: controller.signal,
-      });
-      response.resume();
-      if (response.statusCode < 200 || response.statusCode >= 300)
-        throw providerError('Plex could not keep this stream active.', 502);
+      try {
+        const response = await requestRemote(url.toString(), {
+          headers: item.headers,
+          allowedPrivateHosts: channels ? [hostnameOf(validateRemoteUrl(connection.config.url))] : item.allowedPrivateHosts,
+          method: channels ? 'PUT' : 'GET', timeout: 10000, signal: controller.signal,
+        });
+        response.resume();
+        if (response.statusCode < 200 || response.statusCode >= 300) throw new Error();
+      } catch {
+        throw providerError(`${channels ? 'Channels DVR' : 'Plex'} could not keep this stream active.`, 502);
+      }
       item.expires = Date.now() + 12 * 3600000;
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({ok: true});
@@ -432,25 +536,26 @@ export function createMediaService(ctx) {
   async function handler(req, res, next) {
     const controller = new AbortController();
     let item;
-    // A viewer can leave while DNS, connection setup or response headers are
-    // still pending. Cancel the provider request from the start, including HLS.
     res.once("close", () => {
       if (!res.writableFinished) controller.abort();
     });
     try {
-      const authorized = authorizedResource(req);
+      const wanted = readArtwork(req.query);
+      const authorized = wanted && req.params.token === "none" ? { item: { kind: "artwork" }, connection: null } : authorizedResource(req);
       item = authorized.item;
       const connection = authorized.connection;
+      res.locals.provider = connection?.type;
       item.controllers ??= new Set();
       item.controllers.add(controller);
       res.once("close", () => item.controllers.delete(controller));
       item.expires = Date.now() + 12 * 3600000;
       res.setHeader("Cache-Control", "private, no-store");
       res.setHeader("X-Content-Type-Options", "nosniff");
-      // Adapter inspection and decoder startup read the same playlist back to
-      // back. Some live providers require the first segment to be requested
-      // before accepting another playlist read. Share that initial snapshot;
-      // the short lifetime remains below the normal live refresh interval.
+      if ((item.transcode || item.transcodeFile) && ctx.transcoder)
+        return await ctx.transcoder.handle(req, res, item, req.params.token, controller.signal, (name) => register(req, connection, {
+          transcodeFile: name, transcodeToken: req.params.token, access: item.access,
+          remoteRoomId: item.remoteRoomId, remoteHostSessionId: item.remoteHostSessionId, remoteMediaId: item.remoteMediaId,
+        }));
       if (item.manifest && item.manifest.expires > Date.now())
         return res.type("application/vnd.apple.mpegurl").send(item.manifest.text);
       if (item.hlsText) {
@@ -509,13 +614,9 @@ export function createMediaService(ctx) {
         : item.headers;
       const headers = {
         ...currentHeaders,
-        // Rewritten manifests have different byte positions from the provider's
-        // document. Read the complete bounded playlist even during a probe.
         ...(req.headers.range && item.kind !== "hls" ? { Range: req.headers.range } : {}),
       };
       const retainSocket = (socket) => {
-        // A pooled transport can serve many resources. Transfer ownership
-        // instead of adding a close listener and retaining every past segment.
         const previous = socketOwners.get(socket);
         if (previous !== item) previous?.sockets?.delete(socket);
         item.sockets ??= new Set();
@@ -526,16 +627,31 @@ export function createMediaService(ctx) {
           socket.once("close", () => socketOwners.get(socket)?.sockets?.delete(socket));
         }
       };
-      let upstream = await requestRemote(item.url, {
-        headers,
-        allowedPrivateHosts: item.allowedPrivateHosts,
-        timeout: 45000,
-        signal: controller.signal,
-        onSocket: retainSocket,
-      });
-      // Xtream can briefly reject a segment while registering a fresh HLS
-      // viewer. Retry only authenticated playlist children, within a bounded
-      // startup budget; never retry a denied catalog or unrelated media URL.
+      let artworkKey, picture, upstream, brief = false;
+      const open = async (source, timeout) => {
+        artworkKey = item.kind === "artwork" && req.method === "GET" && !req.headers.range ? artworkCache.key(source) : undefined;
+        picture = artworkKey && artworkCache.open(artworkKey);
+        return picture || await (item.kind === "artwork" ? requestArtwork : requestRemote)(source.url, {
+          headers: source.headers,
+          allowedPrivateHosts: source.allowedPrivateHosts,
+          timeout,
+          signal: controller.signal,
+          onSocket: retainSocket,
+        });
+      };
+      if (wanted && item.kind === "artwork" && (wanted.url || ctx.titleArtwork?.configured())) try {
+        const url = wanted.url || await ctx.titleArtwork.artwork(wanted);
+        if (url) {
+          const response = await open({ url, headers: {}, allowedPrivateHosts: [] }, 8000);
+          if (response.statusCode === 200) { upstream = response; item = { ...item, url }; }
+          else { response.resume(); brief = true; }
+        }
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        brief = true;
+      }
+      if (!upstream && !item.url) return res.status(404).set("Cache-Control", "private, max-age=300").end();
+      upstream ||= await open({ ...item, headers }, 45000);
       for (let attempt = 0; item.hlsChild && connection?.type === 'xtream' &&
            [403, 408, 429, 502, 503, 504].includes(upstream.statusCode) && attempt < 2; attempt++) {
         upstream.resume();
@@ -554,8 +670,6 @@ export function createMediaService(ctx) {
                   replacement = validateRemoteUrl(url);
                 return url;
               });
-              // Providers can encrypt filenames with the viewer's token. Use
-              // HLS sequence identity to retain the exact timeline on renewal.
               if (replacement) {
                 const refreshedHeaders = redirectedHeaders(parent.entryHeaders, parent.entryUrl, renewed.finalUrl);
                 item.url = replacement.toString();
@@ -590,9 +704,6 @@ export function createMediaService(ctx) {
       if (hls) {
         let manifest = await readBody(upstream, 2 * 1024 * 1024);
         let manifestOrigin = item.url, sourceHeaders = currentHeaders;
-        // A provider can retire its redirect token while the channel is warming
-        // up. Renew through the original authenticated entry once, rather than
-        // handing the decoder an HTML error or restarting every normal refresh.
         if (!manifest.trimStart().startsWith("#EXTM3U") && item.entryUrl) {
           manifestOrigin = item.entryUrl;
           sourceHeaders = item.entryHeaders;
@@ -612,9 +723,6 @@ export function createMediaService(ctx) {
             "The provider did not return an HLS playlist.",
             502,
           );
-        // Xtream start URLs can create a new HLS session on every GET. Follow
-        // the validated redirect once, then refresh that same rolling playlist.
-        // Preserve the redirect's credential boundary on subsequent requests.
         const manifestHeaders = redirectedHeaders(sourceHeaders, manifestOrigin, upstream.finalUrl);
         if (connection?.type === 'xtream' && upstream.finalUrl !== item.url &&
             (!item.getHeaders || new URL(upstream.finalUrl).origin === new URL(item.url).origin)) {
@@ -623,11 +731,16 @@ export function createMediaService(ctx) {
           item.headers = manifestHeaders;
           item.url = upstream.finalUrl;
         }
-        // A playlist may be fetched several times while probing and seeking.
-        // Keep its child URLs stable so byte ranges and engine resource ownership
-        // refer to the same media, without accumulating a new set on every read.
+        if (item.channelsQuality && connection?.type === 'channels' && channelsSession(item))
+          manifest = capChannelsMaster(manifest, item.channelsQuality);
         item.children ??= new Map();
         const rewritten = rewriteHls(manifest, upstream.finalUrl, (url, metadata) => {
+          if (item.channelsBoundary && connection?.type === 'channels') {
+            const childUrl = validateRemoteUrl(url);
+            if (childUrl.origin !== validateRemoteUrl(connection.config.url).origin ||
+                !childUrl.pathname.startsWith(item.channelsBoundary + '/'))
+              throw providerError('Channels DVR returned a media URL outside this session.', 502);
+          }
           const previous = item.children.get(url);
           if (previous && resources.has(previous.slice('/api/media/'.length))) return previous;
           const child = register(req, connection, {
@@ -636,13 +749,13 @@ export function createMediaService(ctx) {
             remoteHostSessionId: item.remoteHostSessionId,
             remoteMediaId: item.remoteMediaId,
             hlsChild: true,
+            ...(item.channelsBoundary ? {channelsBoundary:item.channelsBoundary} : {}),
             parentToken: req.params.token,
             hlsSequence: manifest.includes('#EXT-X-BYTERANGE:') ? undefined : metadata?.sequence,
             allowedPrivateHosts: item.allowedPrivateHosts,
             headers: new URL(url).origin === new URL(upstream.finalUrl).origin ? manifestHeaders : {},
           });
           item.children.set(url, child);
-          // Bound rolling live playlists independently of VOD manifest size.
           if (item.children.size > 20000) item.children.delete(item.children.keys().next().value);
           return child;
         });
@@ -652,10 +765,9 @@ export function createMediaService(ctx) {
       if (item.kind === "subtitle")
         return res
           .type("text/vtt")
-          .send(subtitleToVtt(await readBody(upstream, 2 * 1024 * 1024)));
-      // Only media/artwork/text subtitles can be served through the authenticated proxy.
+          .send(subtitleToVtt(subtitleText(await readBytes(upstream, 2 * 1024 * 1024), item.language)));
       if (
-        !/^(?:video\/|audio\/|image\/(?:png|jpeg|jpg|webp|gif|avif)(?:;|$)|application\/(?:octet-stream|x-subrip|mp4)(?:;|$)|text\/(?:vtt|plain)(?:;|$))/i.test(
+        !/^(?:video\/|audio\/|image\/(?:png|jpeg|jpg|webp|gif|avif)(?:;|$)|(?:application|binary)\/octet-stream(?:;|$)|application\/(?:x-subrip|mp4)(?:;|$)|text\/(?:vtt|plain)(?:;|$))/i.test(
           contentType,
         )
       ) {
@@ -667,11 +779,9 @@ export function createMediaService(ctx) {
       }
       const totalMatch = /^bytes \d+-\d+\/(\d+)$/.exec(String(upstream.headers['content-range'] || ''));
       const total = totalMatch?.[1] || (upstream.statusCode === 200 ? upstream.headers['content-length'] : undefined);
-      // Providers may issue a fresh signed redirect for every range request.
-      // Bind track selection to the owned source and file validators, rather
-      // than its temporary transport URL, so probing and playback agree.
       if (total && /^\d+$/.test(String(total))) res.setHeader('X-Csp-Representation-Id', 'mr1_' + createHash('sha256').update(`tesplay-proxy-v1\0${req.params.token}\0${item.url}\0${total}\0${upstream.headers.etag || ''}\0${upstream.headers['last-modified'] || ''}`).digest('base64url'));
       res.status(upstream.statusCode).setHeader("Content-Type", contentType);
+      if (item.kind === "artwork" && upstream.statusCode === 200) res.setHeader("Cache-Control", `private, max-age=${brief ? 300 : 86400}`);
       for (const name of ["content-length", "content-range", "accept-ranges"])
         if (upstream.headers[name]) res.setHeader(name, upstream.headers[name]);
       if (req.method === "HEAD") {
@@ -680,6 +790,7 @@ export function createMediaService(ctx) {
       }
       res.once("close", () => upstream.destroy());
       upstream.once("error", () => res.destroy());
+      if (artworkKey && !picture && upstream.statusCode === 200) artworkCache.keep(artworkKey, upstream);
       upstream.pipe(res);
     } catch (error) {
       if (item?.kind === "artwork" && error.status === 502 && !controller.signal.aborted && !res.headersSent)
@@ -703,14 +814,29 @@ export function createMediaService(ctx) {
         if (!resource || resource.userId !== req.user.id || resource.profileId !== item.profileId) continue;
         for (const child of resource.children?.values() || []) pending.push(child.slice('/api/media/'.length));
         for (const active of resource.controllers || []) active.abort();
-        // Close only this stream's idle transports. A pooled socket currently
-        // being used by another viewer must remain connected.
+        ctx.transcoder?.release(id);
         for (const socket of resource.sockets || [])
           if (idle.has(socket) && socketOwners.get(socket) === resource) socket.destroy();
+        if (channelsSession(resource)) {
+          void (async () => {
+            try {
+              const connection = ctx.getConnection(req, resource.connectionId);
+              if (connection.type !== 'channels' || resource.identity !== identity(connection, resource.profileId)) return;
+              const base = validateRemoteUrl(connection.config.url);
+              const response = await requestRemote(new URL(resource.channelsSessionPath, base), {
+                method:'DELETE', timeout:3000, allowedPrivateHosts:[hostnameOf(base)],
+                signal:AbortSignal.timeout(3000),
+              });
+              response.resume();
+            } catch {}
+          })();
+        }
         resources.delete(id);
       }
       res.json({ released: true });
     } catch (error) { next(error); }
   }
-  return { register, handler, heartbeatHandler, releaseHandler };
+  const playback = (req, connection, { resource, type, streamKind }) =>
+    ({ url: register(req, connection, resource), type, ...(streamKind ? { streamKind } : {}) });
+  return { register, handler, heartbeatHandler, releaseHandler, playback };
 }

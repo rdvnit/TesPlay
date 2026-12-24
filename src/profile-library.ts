@@ -18,9 +18,9 @@ type Dependencies = {
   connections: () => Connection[];
   onToast: (message: string) => void;
   now?: () => string;
+  loaded?: Snapshot;
 };
 
-/** Pure identity preparation: abandoned renders never change the active request context. */
 export function createLibraryIdentity(userId: string | null, profileId: string | null, previous?: LibraryIdentity): LibraryIdentity {
   if (previous?.userId === userId && previous.profileId === profileId) return previous;
   return {
@@ -30,7 +30,6 @@ export function createLibraryIdentity(userId: string | null, profileId: string |
   };
 }
 
-/** Keeps asynchronous library results attached to the account/profile that requested them. */
 export class ProfileLibrary {
   private identity = createLibraryIdentity(null, null);
   private snapshot: Snapshot = { identity: this.identity, value: blankLibrary };
@@ -38,7 +37,14 @@ export class ProfileLibrary {
   private loadRequest = 0;
   private progressRequests = new Map<AccountSession, Map<string, Promise<void>>>();
 
-  constructor(private readonly dependencies: Dependencies) {}
+  private loaded = false;
+
+  constructor(private readonly dependencies: Dependencies) {
+    if (!dependencies.loaded) return;
+    this.snapshot = dependencies.loaded;
+    this.identity = this.snapshot.identity;
+    this.loaded = true;
+  }
 
   setIdentity(identity: LibraryIdentity): void {
     this.identity = identity;
@@ -72,9 +78,13 @@ export class ProfileLibrary {
     const identity = this.identity;
     const request = ++this.loadRequest;
     const current = () => this.isCurrent(identity) && request === this.loadRequest;
-    const local = await this.dependencies.request<Library>('/library/state');
-    if (!current()) return;
-    this.update(identity, local);
+    const loaded = this.loaded && this.isCurrent(this.snapshot.identity);
+    this.loaded = false;
+    if (!loaded) {
+      const local = await this.dependencies.request<Library>('/library/state');
+      if (!current()) return;
+      this.update(identity, local);
+    }
     const plex = this.dependencies.connections().filter(connection => connection.type === 'plex');
     if (!plex.length) return;
     const results = await Promise.allSettled(plex.map(connection =>
@@ -135,7 +145,7 @@ export class ProfileLibrary {
     }
   };
 
-  saveProgress = (identity: LibraryIdentity, item: MediaItem, seconds: number, duration: number, state: 'playing' | 'paused' | 'stopped' = 'stopped'): Promise<void> => {
+  saveProgress = (identity: LibraryIdentity, item: MediaItem, seconds: number, duration: number, state: 'playing' | 'paused' | 'stopped' | 'reset' = 'stopped'): Promise<void> => {
     if (!identity.userId || !this.isCurrentAccount(identity)) return Promise.resolve();
     let requests = this.progressRequests.get(identity.accountSession);
     if (!requests) {
@@ -144,19 +154,20 @@ export class ProfileLibrary {
     }
     const key = JSON.stringify([identity.profileId, itemKey(item)]);
     const previous = requests.get(key) || Promise.resolve();
-    // Finish ordered checkpoints for their original profile, even after a profile switch.
-    // A new account session never inherits queued writes from an earlier login.
     const pending = previous.catch(() => {}).then(async () => {
       if (!this.isCurrentAccount(identity)) return;
-      const result = await this.dependencies.request<{ plexSyncError?: string }>('/library/progress', {
+      const result = await this.dependencies.request<Record<string, unknown>>('/library/progress', {
         item, seconds, duration, state, profileId: identity.profileId,
       }, undefined, undefined, true);
       if (!this.isCurrent(identity)) return;
-      if (result.plexSyncError) this.notify(identity, result.plexSyncError);
+      const syncErrors = [...new Set(Object.entries(result).filter(([key, value]) => key.endsWith('SyncError') && typeof value === 'string').map(([, value]) => value as string))];
+      if (syncErrors.length) this.notify(identity, syncErrors.join(' '));
+      const used = result.channelUse as { plays: number; seconds: number } | undefined;
       this.update(identity, library => ({
         ...library,
+        ...(used ? { channelUse: { ...library.channelUse, [itemKey(item)]: used } } : {}),
         progress: [
-          { item, seconds, duration, updatedAt: this.dependencies.now?.() || new Date().toISOString() },
+          { item, seconds: state === 'reset' ? 0 : seconds, duration, updatedAt: this.dependencies.now?.() || new Date().toISOString() },
           ...library.progress.filter(progress => itemKey(progress.item) !== itemKey(item)),
         ],
       }));

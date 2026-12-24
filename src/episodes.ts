@@ -22,7 +22,6 @@ export function episodesForSeason(items: MediaItem[], season: number): MediaItem
     .sort((a, b) => (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
 }
 
-/** Shared selection rules; the screen popover and phone rail keep their own presentation. */
 export function episodePicker(items: MediaItem[], current?: MediaItem, browsedSeason: number | null = null) {
   const seasons = episodeSeasons(items);
   const selected = current && items.find(item => itemKey(item) === itemKey(current));
@@ -31,4 +30,9 @@ export function episodePicker(items: MediaItem[], current?: MediaItem, browsedSe
   const currentEpisode = shown?.episodeNumber ?? 1;
   const season = browsedSeason !== null && seasons.includes(browsedSeason) ? browsedSeason : currentSeason;
   return { seasons, selected, currentSeason, currentEpisode, season, episodes: episodesForSeason(items, season) };
+}
+
+export function episodeTitle(title: string): string {
+  const rest = /\bS\d{1,3}\s?E\d{1,4}\b\s*[-–—:|.]*\s*(.+)$/i.exec(title)?.[1]?.trim();
+  return rest || title;
 }

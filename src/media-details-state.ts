@@ -47,7 +47,6 @@ export function detailsReducer(state: DetailsState, action: DetailsAction): Deta
   return { ...state, status: 'complete', options: action.options, profileSettings };
 }
 
-/** Unset choices let the player resolve profile defaults while optional discovery is pending or unavailable. */
 export function detailsPlaybackSettings(state: DetailsState): PlaybackSettings {
   return { ...state.profileSettings, ...state.edits };
 }
@@ -63,7 +62,6 @@ const scheduleDiscovery: DiscoverySchedule = (callback, delayMs) => {
   return () => clearTimeout(timer);
 };
 
-/** Finishes independently of an unresponsive dependency and aborts temporary resources on every exit path. */
 export function startDetailsDiscovery<T>(
   discover: (signal: AbortSignal) => Promise<T>,
   callbacks: DiscoveryCallbacks<T>,

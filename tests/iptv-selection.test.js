@@ -46,7 +46,7 @@ test('IPTV setup previews unsaved categories without storing credentials, connec
   const result = await f.owner('/api/connections/categories/preview',{type:'xtream',name:'New IPTV',config});
   assert.equal(result.status,200); assert.equal(result.data.categories.length,6);
   assert.ok(calls.every(c => c.action.endsWith('_categories')));
-  assert.deepEqual((await f.owner('/api/connections')).data.connections,[]);
+  assert.deepEqual((await f.owner('/api/connections')).data.connections.filter(c=>!c.builtIn),[]);
   assert.equal(f.store.db.prepare('SELECT count(*) AS count FROM provider_catalog_cache').get().count,0);
   assert.ok(!JSON.stringify(result.data).includes('private-fixture'));
   const c = await f.add({...config,loadedCategories:['live:0','movie:1']});
@@ -66,7 +66,7 @@ test('draft category discovery validates input and lets household members previe
   const member = f.client(); await member('/api/auth/login',{email:'member@iptv.test',password:f.password});
   assert.equal((await member(endpoint,body)).status,200);
   assert.equal(calls.length,3);
-  assert.deepEqual((await f.owner('/api/connections')).data.connections,[]);
+  assert.deepEqual((await f.owner('/api/connections')).data.connections.filter(c=>!c.builtIn),[]);
 });
 
 test('IPTV setup preserves provider failure messages through gateways without saving a draft', async t => {
@@ -92,7 +92,7 @@ test('IPTV setup preserves provider failure messages through gateways without sa
   const unexpected = await f.owner(endpoint, {type:'xtream', config:{url:'https://iptv.example.test',username:'fixture',password:'private-fixture'}});
   assert.equal(unexpected.status,500);
   assert.equal(unexpected.data.error,'The server could not complete this request.');
-  assert.deepEqual((await f.owner('/api/connections')).data.connections,[]);
+  assert.deepEqual((await f.owner('/api/connections')).data.connections.filter(c=>!c.builtIn),[]);
   assert.equal(f.store.db.prepare('SELECT count(*) AS count FROM provider_catalog_cache').get().count,0);
 });
 
@@ -100,7 +100,6 @@ test('independent accounts manage only their own IPTV categories and retain cate
   const calls = [], f = await fixture(t,provider(calls));
   const ownerConnection = await f.add({loadedCategories:['live:0']});
   const first = f.client(), second = f.client();
-  // Previously created independent accounts retain their own connections.
   for (const [name, username] of [['First','first-iptv'], ['Second','second-iptv']]) {
     f.store.createMember({name, username, passwordHash:f.store.findUser('owner@iptv.test').password_hash, grants:[], independent:true});
   }
@@ -115,7 +114,7 @@ test('independent accounts manage only their own IPTV categories and retain cate
   assert.equal((await first(`/api/connections/${connection.id}/categories`)).status,200);
   assert.equal((await first(`/api/connections/${ownerConnection.id}/categories`)).status,404);
   assert.equal((await second(`/api/connections/${connection.id}/categories`)).status,404);
-  assert.deepEqual((await second('/api/connections')).data.connections,[]);
+  assert.deepEqual((await second('/api/connections')).data.connections.filter(c=>!c.builtIn),[]);
   const catalog = await first(`/api/catalog?connectionId=${connection.id}&kind=live`);
   assert.equal(catalog.status,200);
   assert.deepEqual(catalog.data.items.map(item=>item.id),['7']);
@@ -130,7 +129,7 @@ test('M3U setup discovers pasted groups before saving a selected playlist', asyn
   const result = await f.owner('/api/connections/categories/preview',{type:'m3u',config:{content}});
   assert.equal(result.status,200);
   assert.deepEqual(result.data.categories.map(c=>c.id),['Sports','News']);
-  assert.deepEqual((await f.owner('/api/connections')).data.connections,[]);
+  assert.deepEqual((await f.owner('/api/connections')).data.connections.filter(c=>!c.builtIn),[]);
   const c = await f.add({content,loadedCategories:['Sports']},'m3u');
   assert.deepEqual((await f.owner(`/api/catalog?connectionId=${c.id}&kind=live`)).data.items.map(i=>i.title),['Sport']);
 });
@@ -203,11 +202,15 @@ test('M3U imports only selected groups, including uncategorized channels, and bl
   const f = await fixture(t,provider()), c = await f.add({loadedCategories:['Sports','__ungrouped__'],content:'#EXTM3U\n#EXTINF:-1 group-title="Sports",Sport\nhttps://streams.example.test/sport.m3u8\n#EXTINF:-1 group-title="News",News\nhttps://streams.example.test/news.m3u8\n#EXTINF:-1,Other\nhttps://streams.example.test/other.m3u8'},'m3u');
   const categoryResult = (await f.owner(`/api/connections/${c.id}/categories`)).data;
   assert.ok(categoryResult.categories.some(c => c.id === '__ungrouped__'));
-  assert.deepEqual((await f.owner(`/api/catalog?connectionId=${c.id}&kind=live`)).data.items.map(i => i.title),['Sport','Other']);
+  const ownerCatalog = (await f.owner(`/api/catalog?connectionId=${c.id}&kind=live`)).data;
+  assert.deepEqual(ownerCatalog.items.map(i => i.title),['Sport','Other']);
+  assert.deepEqual(ownerCatalog.categories,[{id:'Sports',name:'Sports',count:1},{id:'__ungrouped__',name:'Uncategorized',count:1}]);
+  assert.equal(ownerCatalog.total,2);
   await f.owner('/api/accounts',{name:'Member',email:'member@iptv.test',password:f.password,grants:[{connectionId:c.id,kinds:['live'],sections:null,categories:['__ungrouped__']}]});
   const member = f.client(); await member('/api/auth/login',{email:'member@iptv.test',password:f.password});
   const permitted = (await member(`/api/catalog?connectionId=${c.id}&kind=live`)).data.items;
   assert.deepEqual(permitted.map(i => i.title),['Other']);
+  assert.deepEqual((await member(`/api/catalog?connectionId=${c.id}&kind=live`)).data.categories,[{id:'__ungrouped__',name:'Uncategorized',count:1}]);
   assert.equal((await member(`/api/playback?connectionId=${c.id}&kind=live&itemId=${permitted[0].id}`)).status,200);
 });
 

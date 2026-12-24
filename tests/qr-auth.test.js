@@ -140,7 +140,6 @@ test("QR approval requires phone authentication, explicit approval and the origi
     (await stranger.request("/api/auth/qr/poll", { id, token })).status,
     403,
   );
-  // The approval token cannot substitute for the private browser binding.
   stranger.cookies.set(QR_COOKIE, token);
   assert.equal(
     (await stranger.request("/api/auth/qr/poll", { id })).status,
@@ -322,7 +321,6 @@ test("account autoplay preference defaults on, validates input and survives rest
     { method: "PATCH" },
   );
   assert.deepEqual(changed.data.preferences, { autoPlayNext: false });
-  // A second store represents a subsequent server process reading the saved DB.
   const reopened = createStore({ dataDir: f.dataDir });
   assert.deepEqual(reopened.preferences(auth.user.id), { autoPlayNext: false });
   reopened.close();

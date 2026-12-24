@@ -6,6 +6,7 @@ export type MediaItem = {
   source: string;
   poster?: string;
   backdrop?: string;
+  logo?: string;
   description?: string;
   year?: string;
   duration?: number;
@@ -19,18 +20,32 @@ export type MediaItem = {
   publishedAt?: string;
   addedAt?: string;
   providerType?: string;
+  alternates?: MediaItem[];
+  catchupDays?: number;
   contentKind?: string;
   sectionId?: string;
   artwork?: "poster" | "logo" | "thumbnail";
   watched?: boolean;
+  unwatchedCount?: number;
   resumeSeconds?: number;
   unavailable?: boolean;
   unavailableReason?: string;
   seriesId?: string;
   seasonNumber?: number;
   episodeNumber?: number;
+  ratings?: Rating[];
+  contentRating?: string;
+  quality?: string;
+  genres?: string[];
+  directors?: string[];
+  cast?: string[];
 };
-export type Profile = { id: string; name: string; color: string };
+export type Rating = { source: "tmdb" | "imdb" | "rt" | "rt-audience" | "score"; value: string };
+export type Profile = {
+  id: string; name: string; color: string;
+  avatar?: string | null;
+  kids?: boolean; maxAge?: number | null; hideAdult?: boolean; locked?: boolean;
+};
 export type Auth = {
   scope?: "full" | "remote";
   deviceMode?: "browser" | "screen" | "remote";
@@ -49,18 +64,24 @@ export type Connection = {
   authMode?: "apiKey" | "oauth";
   oauthAuthorized?: boolean;
   summary?: string;
+  googleDeviceSignIn?: boolean;
+  youtubeHome?: boolean;
   shared?: boolean;
+  builtIn?: boolean;
   access?: Grant;
   loadedCategories?: string[] | null;
 };
 export type Grant = { connectionId: string; kinds: string[]; sections: string[] | null; categories: string[] | null };
 export type Starred = { connectionId: string; kind: "channel" | "category" | "section"; id: string; title: string };
+export type LiveLayout = { hiddenCategories: string[]; hiddenChannels: string[]; categoryOrder: string[]; channelOrder: Record<string, string[]> };
 export type Library = {
   plexWatchlist?: MediaItem[];
   plexNotes?: string[];
   stars?: Starred[];
+  liveLayout?: LiveLayout;
   queue?: MediaItem[];
   favorites: MediaItem[];
+  channelUse?: Record<string, { plays: number; seconds: number }>;
   progress: {
     item: MediaItem;
     seconds: number;
@@ -68,19 +89,21 @@ export type Library = {
     updatedAt: string;
   }[];
 };
-export type Preferences = { autoPlayNext: boolean; hideYouTubeShorts?: boolean };
-export type PlayerPreferences = { audioLanguage: string | null; subtitleLanguage: string | null; subtitlesEnabled: boolean; qualityId: 'auto' | '1080p' | '720p' | '480p' };
+export type Preferences = { autoPlayNext: boolean; hideYouTubeShorts?: boolean; plexDirectPlay?: boolean };
+export type PlayerPreferences = { audioLanguage: string | null; subtitleLanguage: string | null; subtitlesEnabled: boolean; qualityId: 'auto' | 'original' | '1080p' | '720p' | '480p' };
 export type PlaybackSettings = { audioTrackId?: string; subtitleTrackId?: string; qualityId?: string; compatibility?: boolean; startOver?: boolean; sourceId?: string };
 export type PlaybackChoice = { id: string; label: string; language?: string; codec?: string; selected?: boolean };
 export type StreamChoice = { id: string; label: string; description?: string; addon: string; unavailable?: boolean; unavailableReason?: string };
-export type PlaybackOptions = { item?: MediaItem; audio: PlaybackChoice[]; subtitles: PlaybackChoice[]; qualities: PlaybackChoice[]; sources?: StreamChoice[]; note?: string };
+export type PlaybackOptions = { item?: MediaItem; audio: PlaybackChoice[]; subtitles: PlaybackChoice[]; qualities: PlaybackChoice[]; sources?: StreamChoice[]; note?: string; directPlay?: boolean };
 export type Playback = {
   defaults?: PlayerPreferences;
-  provider?: "plex" | "youtube" | "stremio";
+  provider?: "plex" | "youtube" | "stremio" | "channels" | "jellyfin" | "emby" | "silo" | "freetv";
+  directPlay?: boolean;
   url: string;
   type: "hls" | "video" | "audio" | "external";
   streamKind?: "direct-file" | "continuous-ts" | "dual-input";
   audioUrl?: string;
+  fallbackUrl?: string;
   isLive?: boolean;
   message?: string;
   subtitles?: { id?: string; url: string; label: string; language?: string }[];
@@ -88,6 +111,10 @@ export type Playback = {
   selectedAudioTrackId?: string;
   resumeSeconds?: number;
   settings?: PlaybackSettings;
+  route?: "browser" | "server";
+  reason?: string;
+  unsupported?: boolean;
+  processing?: { mode: "copy" | "convert"; startSeconds: number; durationSeconds: number | null };
 };
 export const itemKey = (item: MediaItem) =>
   `${item.connectionId || item.source}:${item.type}:${item.id}`;

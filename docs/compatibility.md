@@ -1,6 +1,6 @@
 # Tested vehicles
 
-The maintainer has tested TesPlay on the following vehicles and reports that all work without issues.
+The maintainer has tested TesPlay on the following vehicles and reported that all work without issues. These reports were made on versions before 0.3.0; no results for 0.3.0 have been recorded yet.
 
 | Vehicle | Model year | Infotainment processor | Result |
 | --- | --- | --- | --- |

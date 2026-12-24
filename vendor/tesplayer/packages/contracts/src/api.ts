@@ -1,4 +1,3 @@
-// Keep the package API stable while domain modules own their schemas and routes.
 export * from './api/auth.js';
 export * from './api/sources.js';
 export * from './api/playback.js';

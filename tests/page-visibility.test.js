@@ -7,7 +7,6 @@ const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES
 const {playbackBufferLimits}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 test('Tesla decoder budgets limit retained frame memory while keeping ordinary browser buffering intact',()=>{
   const car=playbackBufferLimits('Mozilla/5.0 (X11; Linux x86_64) Tesla/2026.32 Chrome/130'),desktop=playbackBufferLimits('Mozilla/5.0 Macintosh Chrome/130 Safari/537.36');
-  // A single 1080p RGBA frame consumes about 8 MB before decoder overhead.
   const frameBytes=1920*1080*4;
   assert.ok(car.maxVideoFrames*frameBytes<80*1024*1024);
   assert.ok(car.maxVideoFrames*3<=desktop.maxVideoFrames);
@@ -23,7 +22,6 @@ test('hiding preserves the page; returning restores a lost native dialog without
   let shown=0,closed=0;const dialog={open:false,isConnected:true,showModal(){this.open=true;shown++;},close(){this.open=false;closed++;}};
   const release=retainPlayerDialog(dialog,page,viewport);assert.equal(shown,1);
   page.visibilityState='hidden';page.dispatchEvent(new Event('visibilitychange'));assert.equal(closed,0);assert.equal(dialog.open,true);
-  // Model a browser dropping only its native modal state while the page stays mounted.
   dialog.open=false;page.dispatchEvent(new Event('resume'));assert.equal(shown,1);
   page.visibilityState='visible';viewport.dispatchEvent(new Event('pageshow'));assert.equal(shown,2);assert.equal(dialog.open,true);
   page.dispatchEvent(new Event('visibilitychange'));page.dispatchEvent(new Event('resume'));assert.equal(shown,2);

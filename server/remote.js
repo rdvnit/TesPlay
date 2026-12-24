@@ -56,7 +56,7 @@ export function registerRemoteRoutes(
   function hydrate(screen) {
     if (!screen) return null;
     let room = rooms.get(screen.id);
-    if (!room) { room = { id:screen.id, userId:screen.user_id, profileId:screen.profile_id, hostSessionId:screen.host_session_id, createdAt:screen.created_at, expiresAt:screen.expires_at, joined:Boolean(screen.joined), clients:new Set(), state:null, stateUpdatedAt:0 }; rooms.set(room.id,room); }
+    if (!room) { room = { id:screen.id, userId:screen.user_id, profileId:screen.profile_id, hostSessionId:screen.host_session_id, createdAt:screen.created_at, joined:Boolean(screen.joined), clients:new Set(), state:null, stateUpdatedAt:0 }; rooms.set(room.id,room); }
     return room;
   }
   function findRoom(req, id) {
@@ -69,7 +69,6 @@ export function registerRemoteRoutes(
   const full = (req,_res,next) => req.session.scope === 'remote' ? next(httpError(403,'This browser is authorized as a remote only.')) : next();
   function join(room) {room.joined=true;store.joinScreen(room.id);for(const client of room.clients)client.res.write(`event: paired\ndata: ${JSON.stringify({roomId:room.id})}\n\n`);}
 
-  // QR redemption is intentionally available before the application's login gate.
   const redeemLimit = rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-8',legacyHeaders:false});
   app.post('/api/auth/remote/redeem', requireEnabled, redeemLimit, (req,res) => {
     prune(); const code=String(req.body?.code || ''),token=req.body?.token;
@@ -90,6 +89,16 @@ export function registerRemoteRoutes(
     const replacement=hydrate(store.ensureScreen(req));
     res.json({roomId:replacement.id});
   });
+  const phonePages={'account-password':'/account/password'};
+  app.post('/api/remote/screen/open',requireEnabled,full,(req,res)=>{
+    const room=findRoom(req,req.body?.roomId);
+    if(room.hostSessionId!==req.session.id)throw httpError(403,'Only this screen can open pages on its phone.');
+    const page=req.body?.page;
+    if(typeof page!=='string'||!Object.hasOwn(phonePages,page))throw httpError(400,'Choose a page the phone can open.');
+    if(!store.screenHasRemote(room.id))throw httpError(409,'Pair a phone with this screen first.');
+    room.open={id:randomToken(),path:phonePages[page],expiresAt:Date.now()+60_000};
+    res.json({ok:true});
+  });
   app.get('/api/remote/screens',requireEnabled,full,(req,res)=>res.json({screens:store.listScreens(req.user.id).filter(s=>s.host_session_id!==req.session.id).map(s=>{const r=rooms.get(s.id);return{id:s.id,name:`${s.browser_name} on ${s.device_name}`,online:Boolean(r?.clients.size),profileId:s.profile_id};})}));
   app.post('/api/remote/connect',requireEnabled,full,(req,res)=>{
     const screen=store.screenById(req.body?.screenId);
@@ -107,7 +116,6 @@ export function registerRemoteRoutes(
     codes.set(code,{roomId:room.id,tokenHash:hashToken(token),expiresAt});
     res.json({code,token,roomId:room.id,expiresAt:new Date(expiresAt).toISOString()});
   });
-  // Manual codes remain an account-authenticated fallback.
   app.post('/api/remote/join',requireEnabled,full,pairLimit,(req,res)=>{
     prune();const code=String(req.body?.code??'').replace(/\s/g,''),challenge=codes.get(code);
     const room=findRoom(req,challenge?.roomId);codes.delete(code);if(room.hostSessionId!==req.session.id){store.setRemoteBrowser(req,store.screenById(room.id));req.session.deviceMode='remote';req.session.remoteRoomId=room.id;}join(room);res.json({...authStatus(req),roomId:room.id});
@@ -140,7 +148,7 @@ export function registerRemoteRoutes(
     );
     const heartbeat = setInterval(() => {
       if (
-        room.expiresAt < Date.now() ||
+        !store.screenById(room.id) ||
         !store.getSession(client.sessionToken) ||
         store.getSession(client.sessionToken)?.session.profileId !==
           room.profileId
@@ -169,6 +177,7 @@ export function registerRemoteRoutes(
         "volume",
         "mute",
         "captions",
+        "subtitle-delay",
         "rate",
         "fullscreen",
         "load",
@@ -194,6 +203,8 @@ export function registerRemoteRoutes(
       (!Number.isFinite(value) || value < 0 || value > 604800)
     )
       throw httpError(400, "Choose a valid playback position.");
+    if (command === "subtitle-delay" && (!Number.isFinite(value) || Math.abs(value) > 60))
+      throw httpError(400, "Subtitles can move at most 60 seconds.");
     if (command === "mute" && ![0, 1].includes(value))
       throw httpError(400, "Choose whether sound is muted.");
     if (
@@ -227,8 +238,6 @@ export function registerRemoteRoutes(
     res.json({ ok: true });
   });
 
-  // Only the paired screen may publish telemetry; phones receive an allowlist
-  // of display metadata, never media addresses or provider credentials.
   app.post("/api/remote/state", requireEnabled, stateLimit, (req, res) => {
     const room = findRoom(req, req.body?.roomId);
     if (room.hostSessionId !== req.session.id || req.session.scope === "remote")
@@ -295,6 +304,9 @@ export function registerRemoteRoutes(
     if(state.fullscreenLocked!==undefined && typeof state.fullscreenLocked!=="boolean")
       throw httpError(400,"Playback state contains an invalid flag.");
     clean.fullscreenLocked=state.fullscreenLocked===true;
+    if (state.subtitleDelaySeconds !== undefined && (!Number.isFinite(state.subtitleDelaySeconds) || Math.abs(state.subtitleDelaySeconds) > 60))
+      throw httpError(400, "Playback state contains an invalid value.");
+    clean.subtitleDelaySeconds = state.subtitleDelaySeconds ?? 0;
     if (req.body.item) {
       const validated = validateRemoteItem(req);
       item = Object.fromEntries(
@@ -319,11 +331,14 @@ export function registerRemoteRoutes(
   });
   app.get("/api/remote/state", requireEnabled, (req, res) => {
     const room = findRoom(req, req.query.roomId);
+    const screen = store.screenById(room.id);
     res
       .set("Cache-Control", "no-store")
       .json({
         state: room.state,
+        screenName: screen ? `${screen.browser_name} on ${screen.device_name}` : null,
         paired: store.screenHasRemote(room.id),
+        open: room.open && room.open.expiresAt > Date.now() ? { id: room.open.id, path: room.open.path } : null,
         online:
           room.clients.size > 0 && Date.now() - room.stateUpdatedAt < 12000,
       });

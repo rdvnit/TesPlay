@@ -1,0 +1,11 @@
+.mv-page { min-height: 100vh; background: var(--ground); }
+.tp-hero.mv-hero { height: var(--tp-hero-h); }
+.mv-hero + .mv-rows { margin-top: -24px; }
+.tp .mv-head { align-items: flex-start; padding: 32px var(--tp-gutter) 8px; }
+.mv-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.mv-chips { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; margin-block: -4px; padding-block: 4px; }
+.mv-chips::-webkit-scrollbar { display: none; }
+.mv-bar .icon-button { margin-left: auto; color: var(--sub); }
+@media (max-width: 900px) {
+  .tp-hero.mv-hero { height: max(520px, 70vh); }
+}

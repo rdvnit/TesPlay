@@ -356,8 +356,10 @@ test("favorites and continue watching are isolated by profile and survive switch
   await f.request(`/api/profiles/${secondProfile}/select`, { method: "POST" });
   assert.deepEqual((await f.request("/api/library/state")).data, {
     favorites: [],
+    channelUse: {},
     progress: [],
     stars: [],
+    liveLayout: { hiddenCategories: [], hiddenChannels: [], categoryOrder: [], channelOrder: {} },
     queue: [],
   });
   assert.equal(
@@ -371,8 +373,10 @@ test("favorites and continue watching are isolated by profile and survive switch
   );
   assert.deepEqual((await f.request("/api/library/state")).data, {
     favorites: [],
+    channelUse: {},
     progress: [],
     stars: [],
+    liveLayout: { hiddenCategories: [], hiddenChannels: [], categoryOrder: [], channelOrder: {} },
     queue: [],
   });
   await f.request(`/api/profiles/${firstProfile}/select`, { method: "POST" });
@@ -737,6 +741,13 @@ test('Cinema telemetry belongs to the paired screen and only exposes display fie
     const event=new TextDecoder().decode((await reader.read()).value);assert.match(event,new RegExp(`"command":"${command}"`));
   }
   for(const [command,value] of [['seek-to',-1],['mute',2],['rate',3]])assert.equal((await f.request('/api/remote/command',{method:'POST',body:{roomId:pair.roomId,command,value}})).status,400);
+  const openPage=(page,headers)=>f.request('/api/remote/screen/open',{method:'POST',body:{roomId:pair.roomId,page},headers});
+  assert.equal((await f.request(`/api/remote/state?roomId=${pair.roomId}`)).data.open,null);
+  assert.equal((await openPage('account-password')).status,403);
+  for(const page of ['https://example.com','toString','/account/password',undefined])assert.equal((await openPage(page,{cookie:hostCookie})).status,400);
+  assert.equal((await openPage('account-password',{cookie:hostCookie})).status,200);
+  const opened=(await f.request(`/api/remote/state?roomId=${pair.roomId}`)).data.open;
+  assert.equal(opened.path,'/account/password');assert.equal(typeof opened.id,'string');
   controller.abort();await reader.cancel().catch(()=>{});
   await new Promise(resolve=>setTimeout(resolve,30));
   assert.equal((await f.request(`/api/remote/state?roomId=${pair.roomId}`)).data.online,false);
@@ -770,4 +781,44 @@ test('signup validates and saves playback defaults, and settings updates preserv
   const reopened=createStore({dataDir:f.dataDir});
   try { assert.deepEqual(reopened.playerPreferences(created.data.user.id,created.data.activeProfileId),expected); }
   finally { reopened.close(); }
+});
+
+test("a refused sign-in is logged with its reason, without what was typed", async (t) => {
+  const f = await fixture(t);
+  await f.setup();
+  const lines = [], original = console.warn;
+  console.warn = (line) => lines.push(line);
+  t.after(() => { console.warn = original; });
+  const wrong = await f.request("/api/auth/login", { method: "POST", body: { username: "typed-secret-name", password: "typed-secret-password" } });
+  assert.equal(wrong.status, 401);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^Sign-in refused: no account has the name entered\. Browser: .+\. Address: .+\.$/);
+  assert.ok(!lines[0].includes("typed-secret"));
+});
+
+test("live channels count their starts and watch time per profile, and fade over a month", async (t) => {
+  const f = await fixture(t);
+  await f.setup();
+  const original = Date.now;
+  let now = original() - 25 * 24 * 3_600_000;
+  Date.now = () => now;
+  t.after(() => { Date.now = original; });
+  const report = async (id, state, after = 0) => {
+    now += after;
+    const result = await f.request("/api/library/progress", { method: "POST", body: { item: { id, title: id, type: "live", source: "Personal media", playbackUrl: `https://example.com/${id}.m3u8` }, seconds: 10, duration: 0, state } });
+    assert.equal(result.status, 200);
+    return result.data.channelUse;
+  };
+  assert.deepEqual(await report("news", "playing"), { plays: 1, seconds: 0 });
+  assert.deepEqual(await report("news", "playing", 10_000), { plays: 1, seconds: 10 });
+  assert.deepEqual(await report("news", "stopped", 10_000), { plays: 1, seconds: 20 });
+  assert.equal(await report("news", "playing", 5_000), undefined);
+  await report("news", "stopped", 10_000);
+  assert.equal((await report("news", "playing", 5 * 60_000)).plays, 2);
+  await report("news", "paused", 10_000);
+  assert.equal(await report("news", "playing", 60_000), undefined);
+  assert.equal((await report("news", "playing", 31 * 60_000)).plays, 3);
+  now += 30 * 24 * 3_600_000;
+  const use = (await f.request("/api/library/state")).data.channelUse;
+  assert.ok(Math.abs(use["public:live:news"].plays - 1.5) < 0.01);
 });

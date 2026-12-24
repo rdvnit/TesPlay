@@ -67,7 +67,6 @@ export default function RearScreen({auth,roomId,paired,onPairState,onAuth,onDisc
     let dead=false;
     setError("");
     const key=`${signedIn?roomId:"signin"}:${generation}`;
-    // Reuse the request during React's effect replay so binding cookies cannot race.
     if(pending.current?.key!==key)pending.current={key,promise:signedIn
       ? api<Challenge>("/remote/pair",{})
       : api<Challenge>("/auth/qr/init",{remoteScreen:true})};
@@ -99,7 +98,7 @@ export default function RearScreen({auth,roomId,paired,onPairState,onAuth,onDisc
   const steps=paired
     ? [{Icon:Grid2X2,title:"Choose on your phone",body:"Open Browse and pick a title."},{Icon:CirclePlay,title:"Press play",body:"Your video fills this screen."},{Icon:SlidersHorizontal,title:"Keep your phone handy",body:"Pause, seek and adjust the sound."}]
     : [{Icon:Camera,title:"Scan the QR code",body:"Open your phone’s camera."},{Icon:Grid2X2,title:signedIn?"Choose something":"Approve your screen",body:signedIn?"Browse TesPlay on your phone.":"Sign in on your phone and match the code."},{Icon:CirclePlay,title:"Press play",body:"Choose a title on your phone. Watch it here."}];
-  return <div className="rear-screen" onPointerDown={beginPlaybackGesture}>
+  return <div className="rear-screen" onPointerDown={() => beginPlaybackGesture()}>
     <div className="rear-stage" style={{transform:`scale(${scale})`}}>
       <header className="rear-header"><Brand/><div className={`rear-status ${paired?"connected":""}`} role="status" aria-live="polite"><i/>{paired?"Phone connected":"Waiting for your phone"}</div></header>
       <main className="rear-layout">

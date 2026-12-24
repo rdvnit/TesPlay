@@ -18,13 +18,11 @@ const VIDEO_EXTENSIONS = new Set([...formats.direct, ...formats.convert, ...form
 const PLAYLIST_BYTES = 2 * 1024 * 1024;
 const LIFETIME = 12 * 3600_000;
 
-/** Temporary sources belong to a pairing and are playable only by its screen. */
 export function registerRemoteMediaRoutes(
   app,
   { dataDir, media, findRoom, requireEnabled, dependencies = {} },
 ) {
   const directory = join(dataDir, "remote-media");
-  // Descriptors are ephemeral. Clear interrupted uploads from the previous run.
   rmSync(directory, { recursive: true, force: true });
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const records = new Map();
@@ -429,7 +427,6 @@ export function registerRemoteMediaRoutes(
         upstream.destroy();
       }
       controller.signal.throwIfAborted();
-      // Pairing and capacity can change while the remote URL is being checked.
       req.remoteRoom = paired(req, req.remoteRoom.id);
       const title = cleanText(
         req.body.title || "Linked video",
@@ -452,7 +449,7 @@ export function registerRemoteMediaRoutes(
     const record = getRecord(req, req.params.id);
     res.json({ item: publicItem(record), status: record.error ? "failed" : record.complete ? "ready" : record.preparing ? "preparing" : "uploading", message: record.error || record.phase });
   });
-  app.get("/api/remote/media/:id/playback", requireEnabled, (req, res) => {
+  app.get("/api/remote/media/:id/playback", requireEnabled, async (req, res) => {
     const record = getRecord(req, req.params.id, {
       screen: true,
       complete: true,
@@ -471,11 +468,11 @@ export function registerRemoteMediaRoutes(
           }),
     };
     record.expires = now() + LIFETIME;
-    res.json({
-      url: media.register(req, null, resource),
-      type: record.kind === "hls" ? "hls" : "video",
-      ...(record.kind === "ts" ? { streamKind: "continuous-ts" } : {}),
-    });
+    res.json(await media.playback(req, null, {
+      resource, type: record.kind === "hls" ? "hls" : "video",
+      streamKind: record.kind === "ts" ? "continuous-ts" : undefined,
+      cacheKey: `remote-media:${record.id}`,
+    }));
   });
   app.delete("/api/remote/media/:id", requireEnabled, (req, res) => {
     const record = getRecord(req, req.params.id);

@@ -17,12 +17,16 @@ function moduleUrl(path, replacements = {}) {
 }
 const apiUrl = moduleUrl('../src/api.ts');
 const preferencesUrl = moduleUrl('../src/player-preferences.ts');
-const selectionUrl = moduleUrl('../src/playback-selection.ts', {
-  './api': apiUrl, './player-preferences': preferencesUrl, mediabunny: import.meta.resolve('mediabunny'),
+const screenUrl = moduleUrl('../src/screen-capabilities.ts', {
+  './api': apiUrl, '@canvas-stream-player/player': import.meta.resolve('@canvas-stream-player/player'),
 });
-const { discoverAudioTracks } = await import(selectionUrl);
+const mediaServersUrl = moduleUrl('../src/media-servers.ts');
+const selectionUrl = moduleUrl('../src/playback-selection.ts', {
+  './api': apiUrl, './media-servers': mediaServersUrl, './player-preferences': preferencesUrl, './screen-capabilities': screenUrl, mediabunny: import.meta.resolve('mediabunny'),
+});
+const { discoverAudioTracks, KeptMedia } = await import(selectionUrl);
 const { createTesPlayAdapter } = await import(moduleUrl('../src/tesplayer-adapter.ts', {
-  './api': apiUrl, './player-preferences': preferencesUrl, './playback-selection': selectionUrl,
+  './api': apiUrl, './media-servers': mediaServersUrl, './player-preferences': preferencesUrl, './playback-selection': selectionUrl,
   '@canvas-stream-player/contracts': import.meta.resolve('@canvas-stream-player/contracts'),
   '@canvas-stream-player/player': import.meta.resolve('@canvas-stream-player/player'),
 }));
@@ -208,4 +212,56 @@ test('unsupported metadata degrades to empty adapter options while explicit canc
   cancelled.abort(reason);
   await assert.rejects(createTesPlayAdapter(playback, item, cancelled.signal), error => error === reason);
   assert.equal(requests, 1);
+});
+
+const readAll = async response => Buffer.from(await response.arrayBuffer());
+
+test('the engine continues the download discovery started, from any byte it already holds', async t => {
+  const requests = [];
+  fixture(t, async (_url, init) => { requests.push(new Headers(init?.headers).get('range')); return rangeResponse(init); });
+  const kept = new KeptMedia();
+  const result = await discoverAudioTracks(url, 'picture', new AbortController().signal, kept);
+  assert.equal(result.tracks.length, 2);
+  const before = requests.length, response = kept.take(url, { headers: { Range: 'bytes=10-' } });
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('content-range'), `bytes 10-${bytes.length - 1}/${bytes.length}`);
+  assert.equal(response.headers.get('x-csp-representation-id'), identity);
+  assert.deepEqual(await readAll(response), bytes.subarray(10));
+  assert.equal(requests.length, before);
+  assert.equal(kept.take(url, { headers: { Range: 'bytes=10-' } }), null, 'a kept download serves one request');
+  assert.equal(kept.take('https://tesplay.test/api/media/other', { headers: { Range: 'bytes=0-' } }), null);
+});
+
+test('kept downloads are cancelled when they are released, when their reader stops, and when discovery fails', async t => {
+  const signals = [];
+  let reply = init => rangeResponse(init);
+  fixture(t, async (_url, init) => { signals.push(init.signal); return reply(init); });
+  const kept = new KeptMedia();
+  await discoverAudioTracks(url, 'picture', new AbortController().signal, kept);
+  assert.equal(signals.at(-1).aborted, false);
+  kept.release();
+  assert.equal(signals.at(-1).aborted, true);
+  assert.equal(kept.take(url, { headers: { Range: 'bytes=0-' } }), null);
+  await discoverAudioTracks(url, 'picture', new AbortController().signal, kept);
+  const reader = new AbortController();
+  kept.take(url, { headers: { Range: 'bytes=0-' }, signal: reader.signal });
+  reader.abort();
+  assert.equal(signals.at(-1).aborted, true);
+  reply = init => rangeResponse(init, { body: new ReadableStream() });
+  const closed = new AbortController(), pending = discoverAudioTracks(url, 'picture', closed.signal, kept);
+  await nextTurn();
+  closed.abort();
+  await assert.rejects(pending);
+  assert.ok(signals.every(signal => signal.aborted));
+});
+
+test('a playlist the adapter read is handed over once', () => {
+  globalThis.location = { href: 'https://tesplay.test/' };
+  const kept = new KeptMedia();
+  kept.keepText('https://tesplay.test/list.m3u8', '#EXTM3U', new Response('', { headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': '999' } }));
+  const taken = kept.take('https://tesplay.test/list.m3u8', {});
+  assert.equal(taken.headers.has('content-length'), false);
+  assert.equal(kept.take('https://tesplay.test/list.m3u8', {}), null);
+  kept.release();
+  delete globalThis.location;
 });

@@ -7,6 +7,7 @@ import { invalidateHomePreview } from './home-library';
 import { bundleIptvCategories, bundleIptvItems, isIptv, supportsIptvKind } from './iptv-library';
 import type { IptvCategory } from './iptv-library';
 import type { CatalogResult } from './library-browser';
+import { recall, screenKey, screenWriter } from './screen-cache';
 import type { Connection, Library, MediaItem, Starred } from './types';
 
 const kinds = [['live', 'Live TV', Radio], ['movie', 'Movies', Film], ['series', 'TV shows', Tv]] as const;
@@ -28,11 +29,15 @@ export default function IptvBundleBrowser({ connections: allConnections, library
   useEffect(() => setDraft(globalQuery),[globalQuery]);
   useEffect(() => setCategoryResults({}),[allConnections,kind]);
   useEffect(() => {
-    const controller = new AbortController(); setBusy(true); setErrors([]); setResults({});
+    const controller = new AbortController(), cache = screenWriter(); setErrors([]);
     const force = refresh !== lastRefresh.current; lastRefresh.current = refresh;
     const available = allConnections.filter(c => supportsIptvKind(c,kind) && (!category || category.sources.some(s => s.connectionId === c.id)));
+    const wanted = (c:Connection) => category?.sources.filter(s => s.connectionId === c.id);
+    const keyOf = (c:Connection) => screenKey('bundle',c,kind,query,String(page),...(wanted(c) || []).map(s => s.id));
+    const known:Record<string,CatalogResult> = Object.fromEntries(available.flatMap(c => { const result = force ? undefined : recall<CatalogResult>(keyOf(c)); return result ? [[c.id,result]] : []; }));
+    setResults(known); if (Object.keys(known).length) setCategoryResults(previous => ({...previous,...known})); setBusy(available.some(c => !known[c.id]));
     const requests = available.map(async c => {
-      const selected = category?.sources.filter(s => s.connectionId === c.id);
+      const selected = wanted(c);
       const batches = await Promise.all((selected?.length ? selected : [undefined]).map(source => {
         const params = new URLSearchParams({ connectionId:c.id, kind, q:query, page:String(page), limit:'60', ...(source ? {category:source.id} : {}), ...(force ? {refresh:'1'} : {}) });
         return api<CatalogResult>(`/catalog?${params}`,undefined,undefined,controller.signal);
@@ -43,11 +48,15 @@ export default function IptvBundleBrowser({ connections: allConnections, library
       };
       if (controller.signal.aborted) return;
       if (force) invalidateHomePreview(c.id);
-      setResults(previous => ({...previous,[c.id]:result}));
-      setCategoryResults(previous => ({...previous,[c.id]:result}));
+      const kept = cache.keep(keyOf(c),result);
+      if (kept === known[c.id]) return;
+      setResults(previous => ({...previous,[c.id]:kept}));
+      setCategoryResults(previous => ({...previous,[c.id]:kept}));
     });
     void Promise.allSettled(requests).then(outcomes => {
       if (controller.signal.aborted) return;
+      const refused = available.filter((c,index) => { const outcome = outcomes[index]; return outcome.status === 'rejected' && cache.refused(keyOf(c),outcome.reason); }).map(c => c.id);
+      if (refused.length) setResults(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !refused.includes(id))));
       setErrors(outcomes.flatMap((r,index) => r.status === 'rejected' ? [`${available[index].name}: ${errorMessage(r.reason)}`] : []));setBusy(false);
     });
     return () => controller.abort();
@@ -68,7 +77,7 @@ export default function IptvBundleBrowser({ connections: allConnections, library
         }}><Star size={16} fill={starred ? 'currentColor' : 'none'}/></button></div>;
       })}</div>
     </aside>
-    <div className="library-main"><div className="library-heading"><div>{onBack && <button className="text-button iptv-library-back" onClick={onBack}><ArrowLeft size={17}/>All sources</button>}<span className="eyebrow">YOUR IPTV, TOGETHER</span><h1>{kinds.find(k => k[0] === kind)?.[1] || 'IPTV'}</h1><p>Selected categories from all your IPTV connections.</p></div><RefreshButton label="Refresh IPTV library" onRefresh={() => setRefresh(value => value + 1)}/></div>
+    <div className="library-main"><div className="library-heading"><div>{onBack && <button className="text-button iptv-library-back" onClick={onBack}><ArrowLeft size={17}/>All sources</button>}<span className="eyebrow">Your IPTV, together</span><h1>{kinds.find(k => k[0] === kind)?.[1] || 'IPTV'}</h1><p>Selected categories from all your IPTV connections.</p></div><RefreshButton label="Refresh IPTV library" onRefresh={() => setRefresh(value => value + 1)}/></div>
       <div className="library-search"><div className="inline-search"><Search size={18}/><input aria-label="Search this library" value={draft} placeholder="Search IPTV…" onChange={e => setDraft(e.target.value)}/></div></div>
       {errors.map(error => <div className="form-error" role="alert" key={error}>{error}</div>)}
       {items.length > 0 && renderItems(items,open)}{busy && <Busy label="Loading your IPTV bundle…"/>}

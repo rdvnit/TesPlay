@@ -11,8 +11,6 @@ import {
 export const QR_LIFETIME_MS = 5 * 60_000;
 export const QR_COOKIE = "tesplay_qr_browser";
 
-// Challenges deliberately expire on server restart. Only credential hashes are
-// retained; the QR approval credential can never be used as a polling credential.
 export function createQrChallenges({ now = Date.now, capacity = 1000 } = {}) {
   const challenges = new Map();
 
@@ -148,8 +146,6 @@ export function registerQrAuthRoutes(
       {remoteScreen: remoteEnabled && req.body?.remoteScreen === true},
     );
     res.cookie(QR_COOKIE, binding, qrCookieOptions(req));
-    // Mutating API origins have already passed the shared CSRF middleware. In
-    // development the browser origin retains Vite's port for the phone page.
     const origin =
       publicUrl || req.get("origin") || `${req.protocol}://${req.get("host")}`;
     const url = new URL("/", origin);

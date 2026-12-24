@@ -13,7 +13,7 @@
 .episode-picker-popover button { display:flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 4px; border-radius:7px; background:#302936; color:inherit; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
 .episode-picker-seasons button { flex:1; }
 .episode-picker-popover button:hover { background:#44374d; }
-.episode-picker-popover button[aria-pressed=true] { background:var(--accent); color:white; }
+.episode-picker-popover button[aria-pressed=true] { background:var(--accent); color:var(--on-tint); }
 .episode-picker-divider { height:1px; margin:14px 0; background:#ffffff13; }
 @media(max-width:450px) { .episode-picker-popover { padding:14px; } .episode-picker-grid { grid-template-columns:repeat(5,minmax(44px,1fr)); } }
 @media(max-width:360px) { .episode-picker-grid { grid-template-columns:repeat(4,minmax(44px,1fr)); } }

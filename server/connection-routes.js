@@ -1,7 +1,13 @@
 import { cleanText, httpError } from "./security.js";
 import { validateLoadedCategories } from './iptv-selection.js';
+import { validateChannelsConfig } from "./channels-dvr.js";
+import { validateJellyfinConfig } from "./jellyfin.js";
 
-const supportedConnections = [
+export const supportedConnections = [
+  "channels",
+  "jellyfin",
+  "emby",
+  "silo",
   "xtream",
   "m3u",
   "plex",
@@ -17,6 +23,7 @@ const editablePublicConfigFields = new Set([
   "output",
   "transcode",
   "maxBitrate",
+  "maxQuality",
   "authMode",
 ]);
 
@@ -39,6 +46,10 @@ export function validateConnection(value, existing) {
   )
     throw httpError(400, "Connection settings must be a JSON object.");
   const merged = { ...(existing?.config ?? {}), ...(config ?? {}) };
+  if (type === "channels") validateChannelsConfig(merged);
+  if (type === "jellyfin") validateJellyfinConfig(merged);
+  if (type === "emby") validateJellyfinConfig(merged, "Emby");
+  if (type === "silo") validateJellyfinConfig(merged, "Silo");
   validateLoadedCategories(type, merged.loadedCategories);
   const { content, ...otherSettings } = merged;
   if (type === "m3u" && content !== undefined) {
@@ -122,8 +133,6 @@ export function registerConnectionRoutes(app, { store, ctx, requireOwner }) {
   );
   app.put("/api/connections/:id", requireOwner, (req, res) => {
     const existing = ctx.getManagedConnection(req, req.params.id);
-    // Saved passwords, URLs containing credentials, and OAuth tokens are never
-    // returned to the form. Leaving their edit fields blank preserves them.
     const config = req.body?.config;
     const safeUpdate =
       config && typeof config === "object" && !Array.isArray(config)
@@ -137,6 +146,7 @@ export function registerConnectionRoutes(app, { store, ctx, requireOwner }) {
         : config;
     if (
       ["drive", "youtube"].includes(existing.type) &&
+      existing.config.oauthClient !== "device" &&
       safeUpdate &&
       typeof safeUpdate === "object" &&
       ["clientId", "clientSecret"].some(
@@ -145,12 +155,14 @@ export function registerConnectionRoutes(app, { store, ctx, requireOwner }) {
           safeUpdate[field] !== existing.config[field],
       )
     ) {
-      // Google tokens belong to the issuing OAuth client. A user editing that
-      // client must authorize it again; ordinary internal token refreshes are
-      // unaffected because they do not go through this settings route.
       safeUpdate.accessToken = null;
       safeUpdate.refreshToken = null;
       safeUpdate.expiresAt = 0;
+    }
+    if (["jellyfin", "emby", "silo"].includes(existing.type) && safeUpdate && typeof safeUpdate === "object" &&
+        ["url", "username", "password"].some((field) => Object.hasOwn(safeUpdate, field) && safeUpdate[field] !== existing.config[field])) {
+      safeUpdate.accessToken = null;
+      safeUpdate.userId = null;
     }
     res.json({
       connection: ctx.saveConnection(req, {

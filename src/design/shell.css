@@ -1,0 +1,9 @@
+:root { --tp-nav-h: 92px; }
+@media (max-width: 900px) { :root { --tp-nav-h: 140px; } }
+.app-shell { position: relative; }
+.app-shell[data-navigation-overlay=true] > main { padding-top: var(--tp-nav-h); }
+.app-shell[data-navigation-overlay=true] main .tp > .tp-hero:first-child { margin-top: calc(-1 * var(--tp-nav-h)); }
+.tp-customize { gap: 16px; max-width: 720px; padding-top: 32px; }
+.app-footer { border-top-color: var(--hair); color: var(--ink); }
+.app-footer > div > span, .app-footer .footer-note, .app-footer nav button { color: var(--sub); }
+.app-footer nav button:hover { color: var(--ink); }

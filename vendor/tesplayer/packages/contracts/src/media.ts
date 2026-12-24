@@ -64,14 +64,8 @@ export const PlaybackRouteSchema = z.enum([
   'transmux-flv',
 ]);
 
-// Opaque digest of the broker-pinned canonical target, strong ETag, and
-// finite object length. It intentionally reveals none of those inputs.
 export const MediaRepresentationIdSchema = z.string().regex(/^mr1_[A-Za-z0-9_-]{43}$/u);
 
-// An immutable selector within one published playback generation. Video/audio
-// numbers are Mediabunny's per-type one-based order. Subtitle numbers are
-// FFmpeg's per-type one-based stream order (including unsupported streams), so
-// an explicit subtitle selector maps to `-map 0:s:(trackNumber - 1)`.
 export const PlaybackTrackSelectorSchema = z
   .discriminatedUnion('kind', [
     z
@@ -158,8 +152,6 @@ export const SubtitleTrackSchema = z.object({
   url: RelativeApiUrlSchema,
   default: z.boolean(),
   forced: z.boolean(),
-  // Catalogue-only demuxed tracks retain this selector after extraction, so
-  // every selection stays bound to the exact immutable file representation.
   selector: PlaybackTrackSelectorSchema.optional(),
 });
 
@@ -265,8 +257,6 @@ export const ResolvedSourceSchema = z.object({
   streamKind: StreamKindSchema,
   isLive: z.boolean(),
   protection: ProtectionSchema,
-  // Catalogue entries include resolver alternatives and separate caption files.
-  // Active playback endpoints and broker byte/admission quotas stay independently bounded.
   resources: z.array(ResolvedMediaResourceSchema).min(1).max(32),
   expiresAt: TimestampSchema.nullable(),
   restrictions: z.array(ProviderRestrictionSchema).max(16),
@@ -314,8 +304,6 @@ export const PlaybackEndpointSchema = z
     mimeType: z.string().min(1).max(256).nullable(),
     rangeSupported: z.boolean(),
     expiresAt: TimestampSchema,
-    // Endpoint inventory is currently produced by Mediabunny. Subtitle FFmpeg
-    // indexing lives on the subtitle selector and shares only representationId.
     representation: z.literal('mediabunny-track-number-per-type-v1').optional(),
     representationId: MediaRepresentationIdSchema.optional(),
   })

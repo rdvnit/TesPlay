@@ -23,6 +23,16 @@ async function fixture(t,dependencies={}) {
 }
 const grant=(id,kinds,extra={})=>({connectionId:id,kinds,sections:null,categories:null,...extra});
 
+test('each account chooses for itself whether Plex may convert, and can save Original as its default quality', async t => {
+  const f = await fixture(t), member = await f.member();
+  assert.deepEqual((await member.request('/api/settings', {preferences: {plexDirectPlay: false}}, 'PATCH')).data.preferences, {autoPlayNext: true, plexDirectPlay: false});
+  assert.deepEqual((await f.owner('/api/settings')).data.preferences, {autoPlayNext: true});
+  assert.deepEqual((await member.request('/api/settings', {preferences: {autoPlayNext: false}}, 'PATCH')).data.preferences, {autoPlayNext: false, plexDirectPlay: false});
+  assert.equal((await member.request('/api/settings', {preferences: {plexDirectPlay: true}}, 'PATCH')).data.preferences.plexDirectPlay, true);
+  assert.equal((await member.request('/api/settings', {preferences: {plexDirectPlay: 'no'}}, 'PATCH')).status, 400);
+  assert.equal((await f.owner('/api/player/preferences', {qualityId: 'original'}, 'PATCH')).data.qualityId, 'original');
+});
+
 test('Shorts preferences belong to each account across profiles and remote sessions cannot change them', async t => {
   const f = await fixture(t), member = await f.member(), anonymous = f.client();
   assert.deepEqual((await f.owner('/api/settings')).data.preferences, {autoPlayNext: true});
@@ -78,8 +88,6 @@ test('legacy account preference rows migrate in place and initialized Shorts cho
     assert.deepEqual(migrated.preferences(member.id), {autoPlayNext: true});
     assert.deepEqual(migrated.savePreferences(owner.id, {hideYouTubeShorts: false}, {initializeYouTubeShorts: true}),
       {autoPlayNext: false, hideYouTubeShorts: false});
-    // A separate connection represents another browser/server observing and
-    // attempting to initialize the same already-configured account.
     const other = createStore({dataDir});
     try {
       assert.deepEqual(other.savePreferences(owner.id, {hideYouTubeShorts: true}, {initializeYouTubeShorts: true}),
@@ -102,7 +110,7 @@ test('legacy account preference rows migrate in place and initialized Shorts cho
 test('owner creates members, shares encrypted connectors, resets passwords and disables accounts',async t=>{
   const f=await fixture(t),c=f.connection('youtube',{authMode:'apiKey',apiKey:'private-fixture-key'});
   const m=await f.member([grant(c.id,['video'])]);
-  const visible=await m.request('/api/connections');assert.equal(visible.data.connections.length,1);assert.equal(visible.data.connections[0].shared,true);assert.ok(!JSON.stringify(visible.data).includes('private-fixture-key'));
+  const visible=await m.request('/api/connections');assert.equal(visible.data.connections.filter(c=>!c.builtIn).length,1);assert.equal(visible.data.connections.filter(c=>!c.builtIn)[0].shared,true);assert.ok(!JSON.stringify(visible.data).includes('private-fixture-key'));
   assert.equal((await m.request('/api/accounts')).status,403);
   assert.equal((await m.request('/api/accounts',{name:'Intruder',email:'another@tesplay.test',password})).status,403);
   assert.equal((await m.request('/api/connections',{name:'Own connector',type:'local',config:{rootPath:'/tmp'}})).status,403);
@@ -117,7 +125,7 @@ test('owner creates members, shares encrypted connectors, resets passwords and d
   assert.equal((await m.request('/api/auth/login',{email:'passenger@tesplay.test',password:'replacement member password'})).status,401);
   assert.equal((await f.owner(`/api/accounts/${m.id}`,{disabled:false},'PATCH')).status,200);
   assert.equal((await m.request('/api/auth/login',{email:'passenger@tesplay.test',password:'replacement member password'})).status,200);
-  assert.equal((await m.request('/api/connections')).data.connections.length,1);
+  assert.equal((await m.request('/api/connections')).data.connections.filter(c=>!c.builtIn).length,1);
   const ownerId=f.store.findUser('owner@tesplay.test').id;
   assert.equal((await f.owner(`/api/accounts/${ownerId}`,{disabled:true},'PATCH')).status,404);
   assert.equal((await f.owner('/api/accounts')).data.accounts.find(a=>a.id===ownerId).role,'owner');
@@ -213,7 +221,7 @@ test('separate accounts stream concurrently and media references cannot cross ac
   assert.equal(ownerStream.status,200);assert.equal(memberStream.status,200);assert.notEqual(ownerStream.data.url,memberStream.data.url);
   assert.equal((await m.request(ownerStream.data.url)).status,404);
   const [a,b]=await Promise.all([f.owner(ownerStream.data.url),m.request(memberStream.data.url)]);assert.equal(a.data,'fixture stream');assert.equal(b.data,'fixture stream');
-  await f.owner(`/api/accounts/${m.id}`,{grants:[]},'PATCH');assert.equal((await m.request(memberStream.data.url)).status,403);assert.equal((await m.request('/api/connections')).data.connections.length,0);
+  await f.owner(`/api/accounts/${m.id}`,{grants:[]},'PATCH');assert.equal((await m.request(memberStream.data.url)).status,403);assert.equal((await m.request('/api/connections')).data.connections.filter(c=>!c.builtIn).length,0);
 });
 
 test('Plex hubs preserve server lists, watched posters and full-list pagination while enforcing library grants',async t=>{
@@ -309,7 +317,6 @@ test('phone selection sends a playable title only to its paired screen and prese
  const f=await fixture(t),c=f.connection('youtube',{authMode:'apiKey',apiKey:'fixture'});
  const phone=f.client();await phone('/api/auth/login',{email:'owner@tesplay.test',password});
  const pair=(await f.owner('/api/remote/pair',{})).data;assert.equal((await phone('/api/remote/join',{code:pair.code})).status,200);
- // A phone cannot become a second command listener that plays its own cast.
  assert.equal((await phone(`/api/remote/events?roomId=${pair.roomId}`)).status,403);
  const abort=new AbortController();
  const response=await fetch(`${f.base}/api/remote/events?roomId=${pair.roomId}`,{headers:{cookie:f.owner.cookie()},signal:abort.signal});
@@ -488,13 +495,13 @@ test('household accounts manage personal connections alongside read-only shared 
   assert.equal((await member.request(`/api/playback?connectionId=${own.id}&itemId=${catalog.data.items[0].id}&kind=live`)).status, 200);
   assert.equal((await member.request('/api/library/favorites', {item: catalog.data.items[0]})).status, 200);
   assert.equal((await member.request('/api/library/state')).data.favorites[0].connectionId, own.id);
-  const visible = (await member.request('/api/connections')).data.connections;
+  const visible = (await member.request('/api/connections')).data.connections.filter(c=>!c.builtIn);
   assert.equal(visible.length, 3);
   assert.ok(!visible.find(c => c.id === own.id).shared);
   assert.equal(visible.find(c => c.id === shared.id).shared, true);
   assert.ok(!JSON.stringify(visible).includes('owner-secret'));
-  assert.deepEqual((await otherClient('/api/connections')).data.connections, []);
-  assert.ok(!(await f.owner('/api/connections')).data.connections.some(c => c.id === own.id));
+  assert.deepEqual((await otherClient('/api/connections')).data.connections.filter(c=>!c.builtIn), []);
+  assert.ok(!(await f.owner('/api/connections')).data.connections.filter(c=>!c.builtIn).some(c => c.id === own.id));
   assert.equal((await otherClient(`/api/connections/${own.id}/config`)).status, 403);
   assert.equal((await f.owner(`/api/connections/${own.id}/config`)).status, 404);
 
@@ -514,9 +521,9 @@ test('household accounts manage personal connections alongside read-only shared 
   assert.equal((await member.request(`/api/connections/${own.id}`, {name: 'Renamed TV', config: {loadedCategories: []}}, 'PUT')).status, 200);
   assert.deepEqual((await member.request(`/api/catalog?connectionId=${own.id}&kind=live`)).data.items, []);
   await f.owner(`/api/accounts/${member.id}`, {grants: []}, 'PATCH');
-  assert.deepEqual((await member.request('/api/connections')).data.connections.map(c => c.id), [own.id]);
+  assert.deepEqual((await member.request('/api/connections')).data.connections.filter(c=>!c.builtIn).map(c => c.id), [own.id]);
   assert.equal((await member.request(`/api/connections/${own.id}`, {}, 'DELETE')).status, 200);
-  assert.deepEqual((await member.request('/api/connections')).data.connections, []);
+  assert.deepEqual((await member.request('/api/connections')).data.connections.filter(c=>!c.builtIn), []);
   assert.equal(f.store.getConnection(f.store.findUser('owner@tesplay.test').id, shared.id).name, 'Shared TV');
   assert.ok(f.store.findUserById(other.data.account.id));
 });

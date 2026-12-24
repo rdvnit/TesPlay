@@ -5,12 +5,10 @@ export type LibraryShelf = {id:string;title:string;connection:Connection;items:M
 export type LibraryMode = 'movies'|'series'|'live'|'catalog';
 type Request = <T>(path:string,signal:AbortSignal)=>Promise<T>;
 
-/** YouTube is browsed in its dedicated hub, outside the shared TV and film libraries. */
 export function librarySources(connections:Connection[]):Connection[] {
   return connections.filter(c=>c.type!=='youtube');
 }
 
-/** Preserve each source's hierarchy instead of asking its root for IPTV kinds. */
 export async function unifiedShelves(c:Connection,mode:LibraryMode,request:Request,signal:AbortSignal,force=false):Promise<LibraryShelf[]> {
   if(c.type==='youtube') return [];
   const kind=mode==='series'?'series':mode==='live'?'live':'movie';
@@ -37,7 +35,10 @@ export async function unifiedShelves(c:Connection,mode:LibraryMode,request:Reque
     if(results.length && results.every(r=>r.status==='rejected')) throw (results[0] as PromiseRejectedResult).reason;
     return results.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
   }
-  if(c.type==='xtream' || c.type==='m3u' && kind==='live') return [shelf(kind,c.name,(await catalog()).items)];
+  if(c.type==='xtream' || c.type==='m3u' && kind==='live' || c.type==='freetv' && kind==='live') return [shelf(kind,c.name,(await catalog()).items)];
+  const folder=({channels:{live:['channels:live','Live TV'],series:['channels:shows','Recorded shows'],movie:['channels:movies','Recorded movies']},
+    jellyfin:{series:['jellyfin:series','TV shows'],movie:['jellyfin:movies','Movies']},emby:{series:['jellyfin:series','TV shows'],movie:['jellyfin:movies','Movies']},silo:{series:['jellyfin:series','TV shows'],movie:['jellyfin:movies','Movies']}} as Record<string,Record<string,[string,string]>>)[c.type]?.[kind];
+  if(folder) return [shelf(folder[0],`${c.name} · ${folder[1]}`,(await catalog(folder[0],'all')).items,{id:folder[0],title:folder[1],type:'folder',source:c.name,connectionId:c.id,contentKind:kind},'all')];
   if(['drive','local'].includes(c.type) && kind!=='live') {
     const root=await catalog('','all');
     const keep=(item:MediaItem)=>kind==='movie'?['video','movie'].includes(item.type):item.type==='series'||item.type==='folder';

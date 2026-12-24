@@ -19,7 +19,7 @@ npm test
 npm run build
 ```
 
-The synchronizer imports immutable source blobs, records SHA-256 digests and excludes reference apps, tests and generated output. Do not edit imported files directly: update the canonical source and synchronize a new revision. Keep provenance and third-party license notices with distributed copies.
+The synchronizer imports immutable source blobs, records SHA-256 digests and excludes reference apps, tests and generated output. Prefer changing the canonical source and synchronizing a new revision. When a local patch is needed, edit the file, run `npm run refresh:player` and describe the change in `vendor/tesplayer/UPSTREAM.md`; a later sync has to carry it over. Keep provenance and third-party license notices with distributed copies.
 
 ## Changes
 

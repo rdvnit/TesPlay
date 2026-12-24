@@ -16,6 +16,7 @@ import {
   defaultPlayerPreferences,
 } from "./player-preferences.js";
 import { validateUsername } from "./auth-context.js";
+import { browserLabel } from "./browser-sessions.js";
 export async function registerAuthRoutes(
   app,
   { store, setupToken, authStatus, startSession },
@@ -69,7 +70,6 @@ export async function registerAuthRoutes(
     startSession(req, res, user);
     res.status(201).json(authStatus(req));
   });
-  // A fixed dummy hash keeps unknown-account and wrong-password work comparable.
   const dummyHash = await hashPassword(randomToken());
   app.post("/api/auth/login", authLimit, async (req, res) => {
     const identity = String(req.body?.username ?? req.body?.email ?? "")
@@ -81,14 +81,39 @@ export async function registerAuthRoutes(
       req.body?.password,
       user?.password_hash ?? dummyHash,
     );
-    if (!user || user.disabled || !passwordMatches)
+    if (!user || user.disabled || !passwordMatches) {
+      const reason = !user ? "no account has the name entered" : user.disabled ? `account ${JSON.stringify(user.username)} is disabled` : `wrong password for account ${JSON.stringify(user.username)}`;
+      console.warn(`Sign-in refused: ${reason}. Browser: ${browserLabel(req.headers["user-agent"]).name}. Address: ${req.ip}.`);
       throw httpError(401, "Username or password is incorrect.");
+    }
     startSession(req, res, user);
     res.json(authStatus(req));
   });
 }
 
-export function registerSessionRoutes(app, { store, remote, publicUrl }) {
+export function registerSessionRoutes(app, { store, remote, publicUrl, qrAuth }) {
+  const passwordLimit = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    message: { error: "Too many password attempts. Try again in 15 minutes." },
+  });
+  app.post("/api/account/password", passwordLimit, async (req, res) => {
+    if (req.session.scope !== "full")
+      throw httpError(403, "Change your password from a fully signed-in browser.");
+    const stored = store.passwordHashFor(req.user.id);
+    if (!stored || !(await verifyPassword(req.body?.currentPassword, stored)))
+      throw httpError(400, "Your current password is incorrect.");
+    const next = validatePassword(req.body?.newPassword);
+    if (await verifyPassword(next, stored))
+      throw httpError(400, "Choose a new password that differs from your current one.");
+    const signedOut = store.changePassword(req.user.id, await hashPassword(next), req.session.id);
+    for (const id of signedOut) remote.closeSession(id);
+    qrAuth?.revokeUser(req.user.id);
+    res.json({ ok: true, signedOut: signedOut.length });
+  });
   app.get("/api/browsers", (req, res) =>
     res.json({ browsers: store.listBrowsers(req.user.id, req.session.id) }),
   );
@@ -111,6 +136,7 @@ export function registerSessionRoutes(app, { store, remote, publicUrl }) {
     remote.closeSession(req.session.id);
     const { maxAge, ...clearOptions } = cookieOptions(req, publicUrl);
     res.clearCookie(SESSION_COOKIE, clearOptions);
+    res.set("Clear-Site-Data", '"cache"');
     res.json({ ok: true });
   });
 }

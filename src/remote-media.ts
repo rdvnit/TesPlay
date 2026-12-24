@@ -59,7 +59,6 @@ export async function linkRemoteVideo(
   }
 }
 
-/** Send bounded chunks so large phone videos also work through the HTTPS tunnel. */
 export async function uploadPhoneVideo(
   file: File,
   roomId: string,

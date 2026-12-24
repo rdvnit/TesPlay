@@ -86,8 +86,6 @@ function redactText(value: string): string {
 }
 
 function boundedPublicText(value: string, maxBytes = MAX_SAFE_TEXT_BYTES): string {
-  // Reject oversized input before regexp work or whole-string UTF-8 allocation.
-  // Do not truncate first, since that could cut off a credential marker.
   if (value.length > MAX_SAFE_TEXT_BYTES * 4) return '[bounded]';
   return truncateUtf8(redactText(value), maxBytes);
 }
@@ -306,10 +304,6 @@ export function safePublicText(
   return safe || fallback;
 }
 
-/**
- * Dependency messages are not a public interface. Return only closed, static
- * classifications; the original error remains available as Error.cause.
- */
 export function safeErrorCause(error: unknown): string {
   if (error instanceof EngineFault) return `Engine fault: ${error.code}`;
   if (error instanceof DOMException) {

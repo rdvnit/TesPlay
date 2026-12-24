@@ -3,6 +3,20 @@ export type SearchChannel={id:string;title:string;thumbnail?:string};
 export type SearchGroup={id:string;title:string;connection:Connection;items:MediaItem[];channels?:SearchChannel[];path:string;hasMore?:boolean;nextPageToken?:string|null;page:number;error?:string};
 type Result={items:MediaItem[];channels?:SearchChannel[];hasMore?:boolean;nextPageToken?:string|null};
 type Request=<T>(path:string,signal:AbortSignal)=>Promise<T>;
+export const answersAtOnce=(c:Connection)=>['xtream','m3u','freetv'].includes(c.type);
+export const titleMatches=(item:MediaItem,query:string)=>item.title.toLowerCase().includes(query.trim().slice(0,200).toLowerCase());
+export type SearchAnswer={query:string;group:SearchGroup};
+const complete=(answer:SearchAnswer)=>!answer.group.error&&!answer.group.hasMore&&!answer.group.nextPageToken;
+export function settledGroup(answers:SearchAnswer[],c:Connection,query:string):SearchGroup|undefined {
+ const own=answers.filter(a=>a.group.connection===c),exact=own.find(a=>a.query===query);
+ if(exact)return exact.group;
+ const wider=own.find(a=>complete(a)&&query.toLowerCase().includes(a.query.toLowerCase()));
+ return wider&&{...wider.group,items:wider.group.items.filter(item=>titleMatches(item,query))};
+}
+export function likelyGroup(answers:SearchAnswer[],c:Connection,query:string):SearchGroup|undefined {
+ const items=new Map(answers.filter(a=>a.group.connection===c).flatMap(a=>a.group.items).filter(item=>titleMatches(item,query)).map(item=>[`${item.type}:${item.id}`,item]));
+ return items.size?{id:c.id,title:c.name,connection:c,items:[...items.values()].slice(0,60),path:'',page:1}:undefined;
+}
 export async function searchConnection(c:Connection,query:string,request:Request,signal:AbortSignal):Promise<SearchGroup[]> {
  const path=`/catalog?${new URLSearchParams({connectionId:c.id,kind:'all',q:query,limit:'60',recursive:'1'})}`;
  if (c.type === 'stremio') {

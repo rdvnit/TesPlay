@@ -1,6 +1,3 @@
-// Schema setup preserves the existing SQL, migration markers and transaction
-// boundaries. Item identity comes from the live store so migrations use the same keys.
-
 function migrateTypedLibraryKeys(db, itemKey) {
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -13,12 +10,8 @@ function migrateTypedLibraryKeys(db, itemKey) {
         const migrated = new Map();
         for (const row of rows) {
           row.item_key = itemKey(JSON.parse(row.item));
-          // If rows represent the same item under different keys, retain its
-          // newest metadata and watch position.
           migrated.set(JSON.stringify([row.profile_id, row.item_key]), row);
         }
-        // A full rewrite within the transaction also handles old keys that
-        // happen to equal another item's new key without temporary collisions.
         db.exec(`DELETE FROM ${table}`);
         const columns =
           table === "favorites"
@@ -46,6 +39,9 @@ function migrateTypedLibraryKeys(db, itemKey) {
   }
 }
 
+const playerPreferencesTable =
+  "CREATE TABLE IF NOT EXISTS profile_player_preferences (profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE, subtitle_language TEXT, subtitles_enabled INTEGER NOT NULL DEFAULT 0 CHECK(subtitles_enabled IN (0,1)), audio_language TEXT, quality_id TEXT NOT NULL DEFAULT 'auto' CHECK(quality_id IN ('auto','original','1080p','720p','480p')));";
+
 function createBaseSchema(db) {
   db.exec(`
     PRAGMA journal_mode=WAL;
@@ -56,18 +52,18 @@ function createBaseSchema(db) {
     CREATE INDEX IF NOT EXISTS profiles_user ON profiles(user_id);
     CREATE TABLE IF NOT EXISTS sessions (id TEXT UNIQUE NOT NULL, token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, profile_id TEXT REFERENCES profiles(id) ON DELETE SET NULL, expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
-    CREATE TABLE IF NOT EXISTS user_preferences (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, auto_play_next INTEGER NOT NULL DEFAULT 1 CHECK(auto_play_next IN (0,1)), hide_youtube_shorts INTEGER CHECK(hide_youtube_shorts IN (0,1)));
-    CREATE TABLE IF NOT EXISTS profile_player_preferences (profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE, subtitle_language TEXT, subtitles_enabled INTEGER NOT NULL DEFAULT 0 CHECK(subtitles_enabled IN (0,1)), audio_language TEXT, quality_id TEXT NOT NULL DEFAULT 'auto' CHECK(quality_id IN ('auto','1080p','720p','480p')));
+    CREATE TABLE IF NOT EXISTS user_preferences (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, auto_play_next INTEGER NOT NULL DEFAULT 1 CHECK(auto_play_next IN (0,1)), hide_youtube_shorts INTEGER CHECK(hide_youtube_shorts IN (0,1)), plex_direct_play INTEGER CHECK(plex_direct_play IN (0,1)));
+    ${playerPreferencesTable}
     CREATE TABLE IF NOT EXISTS connections (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, type TEXT NOT NULL, name TEXT NOT NULL, encrypted_config TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS connections_user ON connections(user_id);
     CREATE TABLE IF NOT EXISTS provider_catalog_cache (connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE, resource TEXT NOT NULL, fingerprint TEXT NOT NULL, encrypted_value TEXT NOT NULL, stored_at INTEGER NOT NULL, PRIMARY KEY(connection_id,resource));
     CREATE TABLE IF NOT EXISTS favorites (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, item TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(profile_id,item_key));
+    CREATE TABLE IF NOT EXISTS channel_use (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, plays REAL NOT NULL, seconds REAL NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,item_key));
     CREATE TABLE IF NOT EXISTS progress (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, item TEXT NOT NULL, seconds REAL NOT NULL, duration REAL NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(profile_id,item_key));
   `);
 }
 
 function migrateLegacyUsers(db) {
-  // Rebuild the legacy singleton table without changing IDs or its dependent rows.
   if (
     !db
       .prepare("PRAGMA table_info(users)")
@@ -86,7 +82,6 @@ function migrateLegacyUsers(db) {
     }
     db.exec("PRAGMA foreign_keys=ON");
   }
-  // Keep old email logins working while new accounts use usernames only.
   if (
     !db
       .prepare("PRAGMA table_info(users)")
@@ -140,9 +135,12 @@ function migrateLegacyUsers(db) {
 function createSharedLibrarySchema(db) {
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS single_owner ON users(role) WHERE role='owner';
+    CREATE TABLE IF NOT EXISTS google_links (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL UNIQUE COLLATE NOCASE, linked_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS connection_grants (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE, access TEXT NOT NULL, PRIMARY KEY(user_id,connection_id));
     CREATE TABLE IF NOT EXISTS profile_stars (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE, kind TEXT NOT NULL, item_id TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(profile_id,connection_id,kind,item_id));
     CREATE TABLE IF NOT EXISTS watch_queue (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, item_key TEXT NOT NULL, item TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(profile_id,item_key));
+    CREATE TABLE IF NOT EXISTS profile_settings (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(profile_id,key));
+    CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(user_id,key));
   `);
 }
 
@@ -202,20 +200,39 @@ function migratePlayerPreferences(db) {
     );
   if (!playerColumns.has("quality_id"))
     db.exec(
-      "ALTER TABLE profile_player_preferences ADD COLUMN quality_id TEXT NOT NULL DEFAULT 'auto' CHECK(quality_id IN ('auto','1080p','720p','480p'))",
+      "ALTER TABLE profile_player_preferences ADD COLUMN quality_id TEXT NOT NULL DEFAULT 'auto' CHECK(quality_id IN ('auto','original','1080p','720p','480p'))",
     );
+  const { sql } = db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='profile_player_preferences'",
+    )
+    .get();
+  if (sql.includes("'original'")) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`ALTER TABLE profile_player_preferences RENAME TO old_player_preferences;
+      ${playerPreferencesTable}
+      INSERT INTO profile_player_preferences (profile_id,subtitle_language,subtitles_enabled,audio_language,quality_id) SELECT profile_id,subtitle_language,subtitles_enabled,audio_language,quality_id FROM old_player_preferences;
+      DROP TABLE old_player_preferences;
+      COMMIT;`);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 function migrateAccountPreferences(db) {
-  if (
-    !db
+  const columns = new Set(
+    db
       .prepare("PRAGMA table_info(user_preferences)")
       .all()
-      .some((column) => column.name === "hide_youtube_shorts")
-  )
-    db.exec(
-      "ALTER TABLE user_preferences ADD COLUMN hide_youtube_shorts INTEGER CHECK(hide_youtube_shorts IN (0,1))",
-    );
+      .map((column) => column.name),
+  );
+  for (const name of ["hide_youtube_shorts", "plex_direct_play"])
+    if (!columns.has(name))
+      db.exec(
+        `ALTER TABLE user_preferences ADD COLUMN ${name} INTEGER CHECK(${name} IN (0,1))`,
+      );
 }
 
 export function initializeStoreSchema(db, { itemKey }) {

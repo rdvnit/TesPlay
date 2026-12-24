@@ -40,35 +40,35 @@ test('temporary HTTP and transport failures retry within a bound while denied an
   }}});
   const endpoint={route:'secure-proxy'},url='https://tesplay.test/api/media/opaque',session={streamKind:'direct-file'},init={headers:{Range:'bytes=100-199'}};
   try {
-    const resumed=await player.policyFetch(endpoint,url,init,session,player.operation);assert.equal(resumed.status,206);assert.equal(attempts,2);assert.equal(await resumed.text(),'selected bytes');
+    const resumed=await player.policyFetch(endpoint,url,init,session,player.operation.source);assert.equal(resumed.status,206);assert.equal(attempts,2);assert.equal(await resumed.text(),'selected bytes');
     attempts=0;player.dependencies.fetch=async()=>{attempts++;return new Response('Still unavailable',{status:502});};
-    assert.equal((await player.policyFetch(endpoint,url,{},session,player.operation)).status,502);assert.equal(attempts,3);
+    assert.equal((await player.policyFetch(endpoint,url,{},session,player.operation.source)).status,502);assert.equal(attempts,3);
     attempts=0;player.dependencies.fetch=async()=>{attempts++;return new Response('Sign in',{status:401});};
-    assert.equal((await player.policyFetch(endpoint,url,{},session,player.operation)).status,401);assert.equal(attempts,1);
+    assert.equal((await player.policyFetch(endpoint,url,{},session,player.operation.source)).status,401);assert.equal(attempts,1);
     attempts=0;player.dependencies.fetch=async()=>{attempts++;if(attempts===1)throw new TypeError('Network connection lost');return new Response('reconnected');};
-    assert.equal(await (await player.policyFetch(endpoint,url,{},session,player.operation)).text(),'reconnected');assert.equal(attempts,2);
+    assert.equal(await (await player.policyFetch(endpoint,url,{},session,player.operation.source)).text(),'reconnected');assert.equal(attempts,2);
     const worker=new AbortController();attempts=0;player.dependencies.fetch=async()=>{attempts++;worker.abort();return new Response('Temporary failure',{status:503});};
-    await assert.rejects(player.policyFetch(endpoint,url,{signal:worker.signal},session,player.operation),{name:'AbortError'});assert.equal(attempts,1);
+    await assert.rejects(player.policyFetch(endpoint,url,{signal:worker.signal},session,player.operation.source),{name:'AbortError'});assert.equal(attempts,1);
   }finally{await player.destroy();}
 });
 test('long VOD keeps its first segment available across probing and seeking with separate audio', async () => {
   const player = fixture(), operation = player.operation;
   const base = 'https://tesplay.example/video.m3u8';
   for (let pass = 0; pass < 2; pass++) for (const prefix of ['video', 'audio']) {
-    await operation.hls.validateResponse(new Response(playlist(6788, prefix)), base, { kind: 'playlist', depth: 0 });
+    await operation.source.hls.validateResponse(new Response(playlist(6788, prefix)), base, { kind: 'playlist', depth: 0 });
   }
   for (const role of ['video', 'audio']) for (const index of [0, 1000, 6787]) {
-    const response = await player.policyFetch({ route: 'secure-proxy' }, `https://tesplay.example/${role}-${index}.ts`, {}, { streamKind: 'hls-vod-ts' }, operation);
+    const response = await player.policyFetch({ route: 'secure-proxy' }, `https://tesplay.example/${role}-${index}.ts`, {}, { streamKind: 'hls-vod-ts' }, operation.source);
     assert.equal(await response.text(), 'segment');
   }
-  assert.equal(operation.hls.mediaOrder.length, 13576);
+  assert.equal(operation.source.hls.mediaOrder.length, 13576);
 });
 test('rolling live resource ownership stays bounded and does not authorize an unknown segment', async () => {
   const player = fixture(true), operation = player.operation;
-  await operation.hls.validateResponse(new Response(playlist(700, 'live', true)), 'https://tesplay.example/live.m3u8', { kind: 'playlist', depth: 0 });
-  assert.equal(operation.hls.mediaOrder.length, 500);
-  assert.ok(operation.hls.getResource('https://tesplay.example/live-699.ts'));
-  await assert.rejects(player.policyFetch({ route: 'secure-proxy' }, 'https://tesplay.example/foreign.ts', {}, { streamKind: 'hls-live-ts' }, operation), { code: 'HLS_MANIFEST_INVALID' });
+  await operation.source.hls.validateResponse(new Response(playlist(700, 'live', true)), 'https://tesplay.example/live.m3u8', { kind: 'playlist', depth: 0 });
+  assert.equal(operation.source.hls.mediaOrder.length, 500);
+  assert.ok(operation.source.hls.getResource('https://tesplay.example/live-699.ts'));
+  await assert.rejects(player.policyFetch({ route: 'secure-proxy' }, 'https://tesplay.example/foreign.ts', {}, { streamKind: 'hls-live-ts' }, operation.source), { code: 'HLS_MANIFEST_INVALID' });
 });
 
 test('a provider can prepare a segment beyond the direct probe deadline', async () => {
@@ -80,9 +80,9 @@ test('a provider can prepare a segment beyond the direct probe deadline', async 
     }) },
   });
   const session = { streamKind: 'direct-file' };
-  const provider = await player.policyFetch({ route: 'secure-proxy' }, 'https://tesplay.example/segment.ts', {}, session, player.operation);
+  const provider = await player.policyFetch({ route: 'secure-proxy' }, 'https://tesplay.example/segment.ts', {}, session, player.operation.source);
   assert.equal(await provider.text(), 'media');
-  await assert.rejects(player.policyFetch({ route: 'direct' }, 'https://media.example/segment.ts', {}, session, player.operation), { code: 'NETWORK_TIMEOUT' });
+  await assert.rejects(player.policyFetch({ route: 'direct' }, 'https://media.example/segment.ts', {}, session, player.operation.source), { code: 'NETWORK_TIMEOUT' });
 });
 
 test('cancelling range workers after headers releases their HTTP streams, including operation cleanup', async () => {
@@ -94,14 +94,14 @@ test('cancelling range workers after headers releases their HTTP streams, includ
     closed.push(new Promise(resolve => { resolveClose = resolve; }));
     response.on('close', () => { active--; resolveClose(); });
     response.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': 'bytes 0-999999/1000000' });
-    response.write('media'); // An open-ended range stream: headers arrive before the body finishes.
+    response.write('media');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const player = new CanvasPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() }, dependencies: { fetch } });
   try {
     for (let i = 0; i < 8; i++) {
       const worker = new AbortController();
-      const response = await player.fetchWithTimeout(`http://127.0.0.1:${server.address().port}/media`, { signal: worker.signal }, player.operation, 1000);
+      const response = await player.fetchWithTimeout(`http://127.0.0.1:${server.address().port}/media`, { signal: worker.signal }, player.operation.controller.signal, 1000);
       const reader = response.body.getReader();
       assert.equal(new TextDecoder().decode((await reader.read()).value), 'media');
       const reason = new DOMException('Range worker finished', 'AbortError');

@@ -12,7 +12,7 @@ function moduleUrl(path, replacements = {}) {
   }
   return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 }
-const { episodePicker, episodesPath } = await import(moduleUrl('../src/episodes.ts', {
+const { episodePicker, episodesPath, episodeTitle } = await import(moduleUrl('../src/episodes.ts', {
   './types': moduleUrl('../src/types.ts'),
 }));
 const episode = (id, seasonNumber, episodeNumber, connectionId = 'plex') => ({
@@ -66,4 +66,11 @@ test('episode requests encode provider/item IDs and support series, episodes and
     assert.equal(url.searchParams.get('kind'), type);
   }
   assert.equal(new URL(episodesPath({ ...episode('id'), connectionId: undefined }), 'https://tesplay.test').searchParams.get('connectionId'), '');
+});
+
+test('episode titles drop the provider labels before SxxEyy', () => {
+  assert.equal(episodeTitle('[ALL] Truth Be Told (2019) - S01E02 - Black People in the Neighborhood'), 'Black People in the Neighborhood');
+  assert.equal(episodeTitle('Show S1E4: Graveyard Love'), 'Graveyard Love');
+  assert.equal(episodeTitle('Pilot'), 'Pilot');
+  assert.equal(episodeTitle('Show - S02E03'), 'Show - S02E03');
 });

@@ -4,8 +4,6 @@ import { existsSync, mkdirSync, chmodSync, copyFileSync, writeFileSync } from 'n
 import { resolve, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
-// VACUUM INTO takes a consistent SQLite snapshot, including committed WAL data.
-// No provider credentials are printed. Protect the resulting directory as a secret.
 const source = resolve(process.argv[2] || process.env.DATA_DIR || 'data');
 const parent = resolve(process.argv[3] || 'backups');
 const dbFile = join(source, 'aperture.sqlite');
