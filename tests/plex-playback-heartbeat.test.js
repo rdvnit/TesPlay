@@ -80,7 +80,7 @@ test('Plex keepalive uses the registered transcode session and enforces media au
   await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
   const original = http.request;
   http.request = (url, options, callback) => original(new URL(url.pathname + url.search, `http://127.0.0.1:${provider.address().port}`), {...options, lookup: undefined, agent: false}, callback);
-  const connection = {id: 'plex', type: 'plex', config: {url: 'http://203.0.113.10:32400', token: 'private-fixture-token'}};
+  const connection = {id: 'plex', type: 'plex', config: {url: 'http://8.8.4.10:32400', token: 'private-fixture-token'}};
   let denied = false;
   const service = createMediaService({
     getProfileId: req => req.headers?.['x-profile'] || 'profile', getConnection: () => connection,
@@ -93,7 +93,7 @@ test('Plex keepalive uses the registered transcode session and enforces media au
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({error: error.message}));
   const viewer = app.listen(0, '127.0.0.1'); await new Promise(resolve => viewer.once('listening', resolve));
   const request = {user: {id: 'viewer'}};
-  const resource = {url: 'http://203.0.113.10:32400/video/:/transcode/universal/start.m3u8', kind: 'hls', plexSessionId: 'a'.repeat(24), headers: {'X-Plex-Token': 'private-fixture-token'}, access: {sectionId: '1'}};
+  const resource = {url: 'http://8.8.4.10:32400/video/:/transcode/universal/start.m3u8', kind: 'hls', plexSessionId: 'a'.repeat(24), headers: {'X-Plex-Token': 'private-fixture-token'}, access: {sectionId: '1'}};
   const ticket = service.register(request, connection, resource), base = `http://127.0.0.1:${viewer.address().port}`;
   const ping = headers => fetch(base + ticket + '/heartbeat', {method: 'POST', headers});
   try {

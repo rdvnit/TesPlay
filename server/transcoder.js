@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, stat, rm } from 'node:fs/promises';
 import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { requestRemote, rewriteHls, validateRemoteUrl } from './media.js';
+import { requestRemote, rewriteHls, rewriteLimitedHls, validateRemoteUrl } from './media.js';
 import { ffmpegOutputArgs, summarizeProbe } from './processing-policy.js';
 import { httpError } from './security.js';
 
@@ -15,6 +15,7 @@ const execute = promisify(execFile);
 const PROTOCOLS = 'http,tcp,crypto';
 const FORMATS = 'hls,mpegts,mov,mp4,matroska,webm,aac,mp3,ac3,eac3,dts,flv,avi,mpeg,ogg,wav,flac,mp2';
 const AHEAD_SEGMENTS = 10;
+const RELAY_ENTRIES = 20000;
 const FILE_NAME = /^(?:init\.mp4|seg_(\d{1,9})\.m4s)$/;
 
 export function exposePlaylist(text, { live, fetchedMax, minimum = 2, ahead = 3, complete = true }) {
@@ -42,6 +43,8 @@ function createRelay() {
     const session = match && sessions.get(match[1]);
     const resource = session?.resources.get(match[2]);
     if (!resource || !['GET', 'HEAD'].includes(req.method)) { res.statusCode = 404; return res.end(); }
+    session.resources.delete(match[2]);
+    session.resources.set(match[2], resource);
     const controller = new AbortController();
     session.controllers.add(controller);
     res.once('close', () => { controller.abort(); session.controllers.delete(controller); });
@@ -70,8 +73,8 @@ function createRelay() {
           if (origin !== new URL(resource.url).origin) resource.headers = {};
           resource.url = upstream.finalUrl;
         }
-        const rewritten = rewriteHls(text, upstream.finalUrl, (url) =>
-          session.add(url, new URL(url).origin === origin ? resource.headers : {}, resource.allowedPrivateHosts));
+        const rewritten = rewriteLimitedHls(text, upstream.finalUrl, (url) =>
+          session.add(url, new URL(url).origin === origin ? resource.headers : {}, resource.allowedPrivateHosts), RELAY_ENTRIES);
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
         return res.end(rewritten);
       }
@@ -105,8 +108,8 @@ function createRelay() {
             try { validateRemoteUrl(target); } catch { return `http://127.0.0.1:${port}/${secret}/0`; }
             id = String(next++);
             session.urls.set(target, id);
-            session.resources.set(id, { url: target, headers: childHeaders, allowedPrivateHosts: hosts });
-            if (session.urls.size > 5000) { const [old, oldId] = session.urls.entries().next().value; session.urls.delete(old); session.resources.delete(oldId); }
+            session.resources.set(id, { target, url: target, headers: childHeaders, allowedPrivateHosts: hosts });
+            if (session.resources.size > RELAY_ENTRIES) { const [oldId, old] = session.resources.entries().next().value; session.resources.delete(oldId); session.urls.delete(old.target); }
           }
           const extension = path.extname(new URL(target).pathname).toLowerCase();
           return `http://127.0.0.1:${port}/${secret}/${id}${/^\.[a-z0-9]{1,5}$/.test(extension) ? extension : ''}`;
@@ -188,7 +191,7 @@ export function createTranscoder({
     job.proc?.kill('SIGKILL');
     job.relay?.close();
     for (const wake of job.waiters) wake();
-    rm(job.dir, { recursive: true, force: true }).catch(() => {});
+    rm(job.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {});
   }
 
   async function start(token, item) {

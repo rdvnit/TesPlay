@@ -7,7 +7,9 @@ export function browserLabel(value = '') {
   return { browser, device, name: `${browser} on ${device}` };
 }
 
-export function installBrowserSessions(db) {
+const PHONE_WAIT_MS = 15 * 60_000;
+
+export function installBrowserSessions(db, parentalOf) {
   const fields = { browser_name: "TEXT NOT NULL DEFAULT 'Browser'", device_name: "TEXT NOT NULL DEFAULT 'Unknown device'", authorized_at: 'INTEGER NOT NULL DEFAULT 0', last_seen: 'INTEGER NOT NULL DEFAULT 0', scope: "TEXT NOT NULL DEFAULT 'full'", device_mode: "TEXT NOT NULL DEFAULT 'browser'", remote_room_id: 'TEXT', parent_session_id: 'TEXT' };
   const existing = new Set(db.prepare('PRAGMA table_info(sessions)').all().map(x => x.name));
   for (const [name, definition] of Object.entries(fields)) if (!existing.has(name)) db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${definition}`);
@@ -19,9 +21,22 @@ export function installBrowserSessions(db) {
   )`);
   const sessionById = id => typeof id !== 'string' ? null : db.prepare('SELECT * FROM sessions WHERE id=? AND expires_at>?').get(id, Date.now());
   const screenById = id => typeof id !== 'string' ? null : db.prepare(`SELECT r.*, s.expires_at, s.browser_name, s.device_name FROM remote_screens r JOIN sessions s ON s.id=r.host_session_id JOIN users u ON u.id=r.user_id WHERE r.id=? AND s.expires_at>? AND u.disabled=0 AND s.scope='full' AND s.device_mode='screen' AND s.profile_id=r.profile_id`).get(id, Date.now());
+  // shortcut: a phone waiting for its screen to choose a profile is forgotten on restart, store it if that ever matters.
+  const waitingPhones = new Map();
   return {
     sessionById,
     screenById,
+    phoneWaits(screenSessionId, phoneSessionId) {
+      for (const [key, entry] of waitingPhones) if (entry.expires < Date.now()) waitingPhones.delete(key);
+      waitingPhones.set(screenSessionId, { phoneSessionId, expires: Date.now() + PHONE_WAIT_MS });
+    },
+    attachPhone(screen, phoneSessionId) {
+      const phone = sessionById(phoneSessionId);
+      if (!phone || phone.user_id !== screen.user_id || phone.scope !== 'full' || phone.id === screen.host_session_id) return;
+      if (phone.profile_id && phone.profile_id !== screen.profile_id && parentalOf(phone.profile_id).kids) return;
+      this.setRemoteBrowser({ user: { id: phone.user_id }, session: { id: phone.id } }, screen);
+      this.joinScreen(screen.id);
+    },
     recordBrowser(id, options = {}) {
       const label = browserLabel(options.userAgent);
       db.prepare('UPDATE sessions SET browser_name=?,device_name=?,authorized_at=?,last_seen=?,scope=?,device_mode=?,remote_room_id=?,parent_session_id=? WHERE id=?').run(label.browser, label.device, Date.now(), Date.now(), options.scope || 'full', options.scope === 'remote' ? 'remote' : 'browser', options.roomId || null, options.parentSessionId || null, id);
@@ -44,6 +59,9 @@ export function installBrowserSessions(db) {
       this.deleteSession(id);
     },
     ensureScreen(req) {
+      // A phone that turns into a screen opens its own profile, not the one it was controlling.
+      req.session.profileId = sessionById(req.session.id)?.profile_id || null;
+      if (!req.session.profileId) throw httpError(409, 'Select a profile first.');
       let screen = db.prepare('SELECT * FROM remote_screens WHERE host_session_id=?').get(req.session.id);
       if (screen && screen.profile_id !== req.session.profileId) {
         db.prepare('DELETE FROM sessions WHERE scope=\'remote\' AND remote_room_id=?').run(screen.id);
@@ -55,6 +73,9 @@ export function installBrowserSessions(db) {
         db.prepare('INSERT INTO remote_screens(id,host_session_id,user_id,profile_id,created_at) VALUES(?,?,?,?,?)').run(screen.id,screen.host_session_id,screen.user_id,screen.profile_id,screen.created_at);
       }
       db.prepare("UPDATE sessions SET device_mode='screen',remote_room_id=NULL WHERE id=?").run(req.session.id);
+      const waiting = waitingPhones.get(req.session.id);
+      waitingPhones.delete(req.session.id);
+      if (waiting?.expires > Date.now()) this.attachPhone(screenById(screen.id), waiting.phoneSessionId);
       return screenById(screen.id);
     },
     listScreens(userId) { return db.prepare('SELECT id FROM remote_screens WHERE user_id=?').all(userId).map(row=>screenById(row.id)).filter(Boolean); },
@@ -76,7 +97,9 @@ export function installBrowserSessions(db) {
     },
     setRemoteBrowser(req, screen) {
       if (screen.user_id !== req.user.id || screen.host_session_id === req.session.id) throw httpError(404, 'Choose another screen from your account.');
-      db.prepare("UPDATE sessions SET device_mode='remote',remote_room_id=? WHERE id=?").run(screen.id,req.session.id);
+      // The phone returns to its own profile however it gets detached, but never out of a kids profile without the code.
+      const kids = parentalOf(screen.profile_id).kids ? screen.profile_id : null;
+      db.prepare("UPDATE sessions SET device_mode='remote',remote_room_id=?,profile_id=COALESCE(?,profile_id) WHERE id=?").run(screen.id,kids,req.session.id);
     },
     disconnectRemote(req) { db.prepare("UPDATE sessions SET device_mode='browser',remote_room_id=NULL WHERE id=?").run(req.session.id); },
   };

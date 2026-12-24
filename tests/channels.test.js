@@ -19,7 +19,7 @@ async function listen(t, app) {
 }
 async function fixture(t, {data = {}, access, remoteData, media: useMedia = false} = {}) {
   const calls = [], saved = [];
-  const c = {id:'c1', name:'Synthetic DVR', type:'channels', config:{url:'http://192.0.2.10:8089'}, access};
+  const c = {id:'c1', name:'Synthetic DVR', type:'channels', config:{url:'http://10.20.30.10:8089'}, privateHosts:['10.20.30.10'], access};
   const app = express(); app.use(express.json());
   app.use((req, res, next) => {
     if (req.headers.authorization !== 'fixture') return res.status(401).json({error:'Sign in'});
@@ -40,7 +40,7 @@ async function fixture(t, {data = {}, access, remoteData, media: useMedia = fals
   registerProviderRoutes(app,ctx,{remoteData:async(input,options={})=>{
     const u = new URL(input); calls.push({path:u.pathname, method:options.method || 'GET', options});
     assert.equal(u.origin, c.config.url);
-    assert.deepEqual(options.allowedPrivateHosts,['192.0.2.10']);
+    assert.deepEqual(options.allowedPrivateHosts,['10.20.30.10']);
     if(remoteData) return remoteData(u,options);
     if(!(u.pathname in data)) throw new Error(`Unexpected synthetic request ${u.pathname}`);
     return structuredClone(data[u.pathname]);
@@ -121,12 +121,12 @@ test('Channels live catalog joins proxied logos, hides hidden channels and sorts
     {number:'101.11',name:'Synthetic Extra'},
     {number:'2',name:'Hidden',hidden:true},
     {number:'../../x',name:'Invalid'}],
-    '/devices/ANY/channels':[{GuideNumber:'9.1',Logo:'http://192.0.2.10:8089/logo/9'}]}});
+    '/devices/ANY/channels':[{GuideNumber:'9.1',Logo:'http://10.20.30.10:8089/logo/9'}]}});
   const all=await f.get('catalog',{parentId:'channels:live'});
   assert.deepEqual(all.items.map(x=>x.id),['live:9.1','live:36.1','live:101.11','live:215']);
   assert.equal(all.items[0].title,'9.1 Synthetic Local'); assert.equal(all.items[0].subtitle,'HD');
   assert.equal(all.items[0].category,'Antenna'); assert.match(all.items[0].poster,/^\/api\/media\//);
-  assert.ok(!JSON.stringify(all).includes('192.0.2.10'));
+  assert.ok(!JSON.stringify(all).includes('10.20.30.10'));
   const page=await f.get('catalog',{parentId:'channels:live',limit:'1',page:'2',q:'Synthetic'});
   assert.equal(page.items[0].id,'live:36.1');assert.equal(page.hasMore,true);
   assert.equal(f.calls.length,2,'list reads use the provider cache');
@@ -134,7 +134,7 @@ test('Channels live catalog joins proxied logos, hides hidden channels and sorts
 });
 
 const episodes = [
-  {id:'12',show_id:'Synthetic Show A',title:'Synthetic Show A',episode_title:'Second',season_number:1,episode_number:2,created_at:2000,duration:100.5,playback_time:25.2,path:'/synthetic/private/second.ts',thumbnail_url:'http://192.0.2.10:8089/thumb/12'},
+  {id:'12',show_id:'Synthetic Show A',title:'Synthetic Show A',episode_title:'Second',season_number:1,episode_number:2,created_at:2000,duration:100.5,playback_time:25.2,path:'/synthetic/private/second.ts',thumbnail_url:'http://10.20.30.10:8089/thumb/12'},
   {id:'11',show_id:'Synthetic Show A',title:'Synthetic Show A',episode_title:'First',season_number:1,episode_number:1,created_at:1000},
   {id:'13',show_id:'Synthetic Show A',title:'Cancelled',cancelled:true},
 ];
@@ -159,7 +159,7 @@ test('Channels shows and episodes encode opaque show ids and never forward recor
   const movies=await f.get('catalog',{parentId:'channels:movies'});
   assert.equal(movies.items[0].id,'movie:99');assert.equal(movies.items[0].year,'2020');assert.equal(movies.items[0].watched,true);
   const json=JSON.stringify({shows,list,next,all,movies});
-  assert.ok(!json.includes('192.0.2.10'));assert.ok(!json.includes('"path"'));assert.ok(!json.includes('/synthetic/private'));
+  assert.ok(!json.includes('10.20.30.10'));assert.ok(!json.includes('"path"'));assert.ok(!json.includes('/synthetic/private'));
   f.c.access={kinds:['live']};
   for(const endpoint of ['catalog?connectionId=c1&parentId=channels:shows','catalog?connectionId=c1&parentId=show:Synthetic%20Show%20A','episodes?connectionId=c1&itemId=file:11'])
     assert.equal((await f.request('/api/'+endpoint)).status,403);
@@ -174,7 +174,7 @@ test('Channels episodes without season/episode metadata fall back to newest crea
 async function upstreamFixture(t, handler) {
   const base=await listen(t,handler), original=http.request;
   http.request=(url,options,callback)=>{
-    assert.equal(url.hostname,'192.0.2.10','no real network destinations permitted');
+    assert.equal(url.hostname,'10.20.30.10','no real network destinations permitted');
     return original(new URL(url.pathname+url.search,base),{...options,lookup:undefined,agent:false},callback);
   };
   t.after(()=>{http.request=original;});
@@ -215,7 +215,7 @@ test('Channels validates playback ids and proxies live and recording HLS with re
     const playback=await f.get('playback',{itemId,kind:isLive?'live':itemId.startsWith('file:')?'episode':'movie'});
     assert.match(playback.url,/^\/api\/media\/m_/);assert.equal(playback.type,'hls');assert.equal(playback.provider,'channels');
     assert.equal(playback.isLive,isLive);assert.equal(playback.resumeSeconds,resume);assert.equal(playback.streamKind,'direct-file');
-    assert.ok(!JSON.stringify(playback).includes('192.0.2.10'));
+    assert.ok(!JSON.stringify(playback).includes('10.20.30.10'));
     const manifest=await f.request(playback.url);assert.equal(manifest.status,200);
     assert.match(await manifest.text(),/\/api\/media\/m_/);assert.equal(received.at(-1),path);
     assert.equal((await f.request(playback.url,{headers:{'x-profile':'other'}})).status,404);
@@ -258,7 +258,7 @@ test('Channels heartbeat PUT and best-effort release DELETE use validated sessio
   await Promise.race([deletion,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('No upstream release')),1000);timer.unref();})]);
   assert.deepEqual(received.at(-1),{method:'DELETE',path:'/devices/ANY/channels/9.1/hls'});
   assert.equal((await f.request(playback.url+'/heartbeat',{method:'POST'})).status,404);
-  const recording=f.ctx.media.register(req,f.c,{kind:'hls',channelsSessionPath:'/dvr/files/12/hls',allowedPrivateHosts:['192.0.2.10']});
+  const recording=f.ctx.media.register(req,f.c,{kind:'hls',channelsSessionPath:'/dvr/files/12/hls',allowedPrivateHosts:['10.20.30.10']});
   fail=false;assert.equal((await f.request(recording+'/heartbeat',{method:'POST'})).status,200);
   assert.deepEqual(received.at(-1),{method:'PUT',path:'/dvr/files/12/hls'});
 });
@@ -318,7 +318,7 @@ test('Channels cap rejects variant host/session tampering before registering or 
   });
   const f = await fixture(t,{media:true,data:{'/api/v1/episodes':episodes}});
   f.c.config.maxQuality = '2000-720';
-  for (uri of ['http://192.0.2.20:8089/dvr/files/12/hls/stream.m3u8','http://192.0.2.10:9090/dvr/files/12/hls/stream.m3u8','/dvr/files/13/hls/stream.m3u8','/dvr/files/12/hls-extra/stream.m3u8','../../../status','http://127.0.0.1/stream.m3u8']) {
+  for (uri of ['http://10.20.30.20:8089/dvr/files/12/hls/stream.m3u8','http://10.20.30.10:9090/dvr/files/12/hls/stream.m3u8','/dvr/files/13/hls/stream.m3u8','/dvr/files/12/hls-extra/stream.m3u8','../../../status','http://127.0.0.1/stream.m3u8']) {
     const playback = await f.get('playback',{itemId:'file:12'});
     const before = requests;
     const result = await f.request(playback.url);
@@ -397,7 +397,7 @@ test('Channels tickets stop working after the configured DVR changes',async t=>{
   await upstreamFixture(t,(_req,res)=>{calls++;res.writeHead(204);res.end();});
   const f=await fixture(t,{media:true});
   const playback=await f.get('playback',{itemId:'live:9.1'});
-  f.c.config.url='http://192.0.2.20:8089';
+  f.c.config.url='http://10.20.30.20:8089';
   assert.equal((await f.request(playback.url+'/heartbeat',{method:'POST'})).status,404);
   assert.equal((await f.request(playback.url)).status,404);
   assert.equal((await f.request(playback.url,{method:'DELETE'})).status,200);
@@ -532,7 +532,7 @@ test('Channels progress saves integer seconds, watches only stopped at 97 percen
 const rec=(id,created_at,extra={})=>({id:String(id),show_id:'S',title:'Show '+id,episode_title:'Ep '+id,created_at,processed:true,duration:1800,channel:'36.1',...extra});
 const film=(id,created_at,extra={})=>({id:String(id),title:'Film '+id,created_at,processed:true,duration:6000,...extra});
 const recordingData=(episodes,movies)=>({'/api/v1/episodes':episodes,'/api/v1/movies':movies});
-const baseUrl='192.0.2.10';
+const baseUrl='10.20.30.10';
 
 test('Recordings merges episodes and movies newest first with id tiebreak, excluding unusable files',async t=>{
   const f=await fixture(t,{data:recordingData([

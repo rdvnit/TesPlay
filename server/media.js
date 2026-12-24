@@ -1,6 +1,7 @@
 import http from "node:http";
 import { readArtwork } from "./title-artwork.js";
 import { subtitleText } from "../shared/subtitle-text.js";
+import { webUrl } from "./text.js";
 import https from "node:https";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -26,6 +27,15 @@ function redirectedHeaders(headers, from, to) {
   ));
 }
 const hostnameOf = (u) => u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+const hostPort = (u) => `${u.hostname}:${u.port || (u.protocol === "https:" ? 443 : 80)}`;
+
+export function networkAddress(input) {
+  const u = validateRemoteUrl(input);
+  return { host: hostnameOf(u), exact: hostPort(u), private: addressClass(hostnameOf(u)) === "private" };
+}
+// An entry is a bare host (every port) or host:port with the default port filled in.
+export const privateHostAllowed = (u, allowed = []) =>
+  allowed.includes(hostnameOf(u)) || allowed.includes(hostPort(u));
 
 export function addressClass(address) {
   let a = address.toLowerCase().split("%")[0];
@@ -43,8 +53,18 @@ export function addressClass(address) {
   }
   if (isIP(a) === 4) {
     if (a === "100.100.100.200" || a === "168.63.129.16") return "blocked";
-    const [x, y] = a.split(".").map(Number);
-    if (x === 0 || x === 127 || (x === 169 && y === 254) || x >= 224)
+    const [x, y, z] = a.split(".").map(Number);
+    if (
+      x === 0 ||
+      x === 127 ||
+      (x === 169 && y === 254) ||
+      x >= 224 ||
+      (x === 192 && y === 0 && (z === 0 || z === 2)) ||
+      (x === 192 && y === 88 && z === 99) ||
+      (x === 198 && (y === 18 || y === 19)) ||
+      (x === 198 && y === 51 && z === 100) ||
+      (x === 203 && y === 0 && z === 113)
+    )
       return "blocked";
     if (
       x === 10 ||
@@ -56,17 +76,17 @@ export function addressClass(address) {
     return "public";
   }
   if (isIP(a) === 6) {
+    const [first, second] = a.split(":").map((group) => parseInt(group || "0", 16));
+    if (first >= 0xfc00 && first <= 0xfdff) return "private";
+    // Only 2000::/3 is global unicast; the exclusions are special-purpose or carry an IPv4 address.
     if (
-      a === "::" ||
-      a === "::1" ||
-      /^(fe[89ab]|ff)/.test(a) ||
-      a.startsWith("2001:db8:") ||
-      a.startsWith("2002:") ||
-      a.startsWith("64:ff9b:") ||
-      a.startsWith("::")
+      first < 0x2000 ||
+      first > 0x3fff ||
+      first === 0x2002 ||
+      (first === 0x2001 && (second < 0x200 || second === 0xdb8)) ||
+      (first === 0x3fff && second < 0x1000)
     )
       return "blocked";
-    if (/^f[cd]/.test(a)) return "private";
     return "public";
   }
   return "blocked";
@@ -75,7 +95,7 @@ export function addressClass(address) {
 export function validateRemoteUrl(input) {
   let u;
   try {
-    u = new URL(input);
+    u = webUrl(input);
   } catch {
     throw providerError("Enter a valid HTTP or HTTPS address.");
   }
@@ -114,16 +134,13 @@ export async function requestRemote(input, options = {}, depth = 0) {
   }
   if (!addresses.length)
     throw providerError("The provider address could not be resolved.", 502);
-  const privateAllowed = (options.allowedPrivateHosts || []).includes(host);
-  if (
-    addresses.some(
-      (a) =>
-        addressClass(a.address) === "blocked" ||
-        (addressClass(a.address) === "private" && !privateAllowed),
-    )
-  )
-    throw providerError(
-      "The provider resolves to a restricted network destination.",
+  const classes = addresses.map((a) => addressClass(a.address));
+  if (classes.includes("blocked"))
+    throw Object.assign(providerError("The provider resolves to a restricted network destination."), { restricted: true });
+  if (classes.includes("private") && !privateHostAllowed(u, options.allowedPrivateHosts))
+    throw Object.assign(
+      providerError("The provider resolves to a restricted network destination. The server owner can allow home network addresses for an account."),
+      { restricted: true },
     );
   const selected = addresses[0];
   options.signal?.throwIfAborted();
@@ -158,6 +175,8 @@ export async function requestRemote(input, options = {}, depth = 0) {
       ),
     );
     request.once("timeout", () => request.destroy());
+    // An answer that switches protocols closes the connection without a response or an error.
+    request.once("close", () => reject(providerError("The provider closed the connection.", 502)));
     if (options.onSocket) request.once("socket", options.onSocket);
     if (options.body) request.write(options.body);
     request.end();
@@ -276,7 +295,7 @@ export function parseRange(header, size) {
 export function rewriteHls(text, base, register) {
   let sequence = Number(text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/)?.[1] || 0);
   let segment = false;
-  const resolve = (uri, metadata) => register(new URL(uri, base).toString(), metadata);
+  const resolve = (uri, metadata) => register(webUrl(uri, base).toString(), metadata);
   return text
     .split(/\r?\n/)
     .map((line) => {
@@ -293,6 +312,14 @@ export function rewriteHls(text, base, register) {
       );
     })
     .join("\n");
+}
+
+const PLAYLIST_ENTRIES = 15000;
+export function rewriteLimitedHls(text, base, register, limit = PLAYLIST_ENTRIES) {
+  const urls = new Set();
+  rewriteHls(text, base, (url) => { urls.add(url); return url; });
+  if (urls.size > limit) throw providerError("This playlist has too many parts to play.", 502);
+  return rewriteHls(text, base, register);
 }
 
 function capChannelsMaster(text, {cap, width, height}) {
@@ -405,7 +432,35 @@ export function createArtworkCache({ maxBytes = 32 * 1024 * 1024, maxItem = 1024
 
 export function createMediaService(ctx, { requestRemote: requestArtwork = requestRemote } = {}) {
   const artworkCache = createArtworkCache();
-  const resources = new Map();
+  const accounts = new Map();
+  let nextSweep = 0;
+  function resourceMap(token) {
+    for (const resources of accounts.values()) if (resources.has(token)) return resources;
+  }
+  const findResource = (token) => resourceMap(token)?.get(token);
+  // Every use moves a link and its parents to the end, so the front of each account's map is unused longest and expires first.
+  function touch(token) {
+    const resources = resourceMap(token);
+    for (let item; (item = resources?.get(token)); token = item.parentToken || item.transcodeToken) {
+      resources.delete(token);
+      item.expires = Date.now() + 12 * 3600000;
+      resources.set(token, item);
+    }
+  }
+  function makeRoom(userId, now) {
+    if (now >= nextSweep) {
+      nextSweep = now + 60000;
+      for (const [id, resources] of accounts) {
+        for (const [token, item] of resources) if (item.expires < now) resources.delete(token); else break;
+        if (!resources.size) accounts.delete(id);
+      }
+    }
+    if (!accounts.has(userId)) accounts.set(userId, new Map());
+    const resources = accounts.get(userId);
+    if (resources.size >= 20000)
+      for (const token of resources.keys()) if (resources.size >= 18000) resources.delete(token); else break;
+    return resources;
+  }
   const artworkLinks = new Map();
   const channelsSession = item => item.kind === 'hls' &&
     /^\/(devices\/ANY\/channels\/\d{1,5}(\.\d{1,3})?|dvr\/files\/\d{1,10})\/hls$/.test(item.channelsSessionPath || '');
@@ -434,11 +489,6 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
   }
   function register(req, connection, resource) {
     const now = Date.now();
-    if (resources.size >= 20000)
-      for (const [k, v] of resources) {
-        if (v.expires < now || resources.size >= 18000) resources.delete(k);
-        else break;
-      }
     const profileId = ctx.getProfileId(req);
     const record = {
       ...resource,
@@ -461,7 +511,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
       return link;
     }
     const id = `m_${randomBytes(24).toString("base64url")}`;
-    resources.set(id, record);
+    makeRoom(req.user.id, now).set(id, record);
     return `/api/media/${id}`;
   }
   function authorizedResource(req) {
@@ -472,7 +522,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
         ctx.openMedia &&
         req.params.token.length < 12000
           ? unpackArtwork(ctx.openMedia(req.params.token.slice(2)))
-          : resources.get(req.params.token);
+          : findResource(req.params.token);
     } catch {
     }
     if (
@@ -497,7 +547,9 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
         connection?.type === 'channels' ? 'Your Channels DVR connection changed. Open the title again.' : connection?.type === 'stremio' ? 'Your Stremio connection changed. Open the title again.' : "The selected Plex profile changed. Open the title again.",
         404,
       );
+    if (connection?.privateHosts) item.allowedPrivateHosts = connection.privateHosts;
     if (item.headers === "plex") item.headers = ctx.plexArtworkHeaders(req, connection);
+    touch(req.params.token);
     return {item, connection};
   }
   async function heartbeatHandler(req, res, next) {
@@ -520,7 +572,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
       try {
         const response = await requestRemote(url.toString(), {
           headers: item.headers,
-          allowedPrivateHosts: channels ? [hostnameOf(validateRemoteUrl(connection.config.url))] : item.allowedPrivateHosts,
+          allowedPrivateHosts: connection.privateHosts,
           method: channels ? 'PUT' : 'GET', timeout: 10000, signal: controller.signal,
         });
         response.resume();
@@ -560,11 +612,12 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
         return res.type("application/vnd.apple.mpegurl").send(item.manifest.text);
       if (item.hlsText) {
         item.children ??= new Map();
-        const rewritten = rewriteHls(item.hlsText, "https://playlist.invalid/", (url) => {
+        const rewritten = rewriteLimitedHls(item.hlsText, "https://playlist.invalid/", (url) => {
           const previous = item.children.get(url);
-          if (previous && resources.has(previous.slice('/api/media/'.length))) return previous;
+          if (previous && findResource(previous.slice('/api/media/'.length))) return previous;
           const child = register(req, connection, {
             url,
+            parentToken: req.params.token,
             remoteRoomId: item.remoteRoomId,
             remoteHostSessionId: item.remoteHostSessionId,
             remoteMediaId: item.remoteMediaId,
@@ -655,7 +708,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
       for (let attempt = 0; item.hlsChild && connection?.type === 'xtream' &&
            [403, 408, 429, 502, 503, 504].includes(upstream.statusCode) && attempt < 2; attempt++) {
         upstream.resume();
-        const parent = resources.get(item.parentToken);
+        const parent = findResource(item.parentToken);
         if (attempt === 0 && upstream.statusCode === 403 && parent?.entryUrl) {
           const renewed = await requestRemote(parent.entryUrl, {
             headers: parent.entryHeaders, allowedPrivateHosts: parent.allowedPrivateHosts,
@@ -734,7 +787,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
         if (item.channelsQuality && connection?.type === 'channels' && channelsSession(item))
           manifest = capChannelsMaster(manifest, item.channelsQuality);
         item.children ??= new Map();
-        const rewritten = rewriteHls(manifest, upstream.finalUrl, (url, metadata) => {
+        const rewritten = rewriteLimitedHls(manifest, upstream.finalUrl, (url, metadata) => {
           if (item.channelsBoundary && connection?.type === 'channels') {
             const childUrl = validateRemoteUrl(url);
             if (childUrl.origin !== validateRemoteUrl(connection.config.url).origin ||
@@ -742,7 +795,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
               throw providerError('Channels DVR returned a media URL outside this session.', 502);
           }
           const previous = item.children.get(url);
-          if (previous && resources.has(previous.slice('/api/media/'.length))) return previous;
+          if (previous && findResource(previous.slice('/api/media/'.length))) return previous;
           const child = register(req, connection, {
             url,
             remoteRoomId: item.remoteRoomId,
@@ -793,14 +846,14 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
       if (artworkKey && !picture && upstream.statusCode === 200) artworkCache.keep(artworkKey, upstream);
       upstream.pipe(res);
     } catch (error) {
-      if (item?.kind === "artwork" && error.status === 502 && !controller.signal.aborted && !res.headersSent)
+      if (item?.kind === "artwork" && (error.status === 502 || error.restricted) && !controller.signal.aborted && !res.headersSent)
         return unavailableArtwork(res);
       next(error);
     }
   }
   function releaseHandler(req, res, next) {
     try {
-      const item = resources.get(req.params.token);
+      const item = findResource(req.params.token);
       if (!item) return res.json({ released: true });
       if (item.userId !== req.user.id || item.profileId !== ctx.getProfileId(req))
         throw providerError("This stream belongs to another viewer.", 403);
@@ -810,7 +863,7 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
         const id = pending.pop();
         if (visited.has(id)) continue;
         visited.add(id);
-        const resource = resources.get(id);
+        const resource = findResource(id);
         if (!resource || resource.userId !== req.user.id || resource.profileId !== item.profileId) continue;
         for (const child of resource.children?.values() || []) pending.push(child.slice('/api/media/'.length));
         for (const active of resource.controllers || []) active.abort();
@@ -824,14 +877,14 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
               if (connection.type !== 'channels' || resource.identity !== identity(connection, resource.profileId)) return;
               const base = validateRemoteUrl(connection.config.url);
               const response = await requestRemote(new URL(resource.channelsSessionPath, base), {
-                method:'DELETE', timeout:3000, allowedPrivateHosts:[hostnameOf(base)],
+                method:'DELETE', timeout:3000, allowedPrivateHosts:connection.privateHosts,
                 signal:AbortSignal.timeout(3000),
               });
               response.resume();
             } catch {}
           })();
         }
-        resources.delete(id);
+        resourceMap(id)?.delete(id);
       }
       res.json({ released: true });
     } catch (error) { next(error); }

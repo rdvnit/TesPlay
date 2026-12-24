@@ -1,3 +1,5 @@
+import { webUrl } from './text.js';
+
 const CHUNK = 65536;
 const MASK = (1n << 64n) - 1n;
 
@@ -69,7 +71,7 @@ const NAME_FIELDS = ['releaseName', 'release', 'filename', 'fileName', 'SubFileN
 export function subtitleName(subtitle) {
   for (const key of NAME_FIELDS) if (typeof subtitle[key] === 'string' && subtitle[key].trim()) return subtitle[key];
   try {
-    const last = decodeURIComponent(new URL(subtitle.url).pathname.split('/').pop() || '');
+    const last = decodeURIComponent(webUrl(subtitle.url).pathname.split('/').pop() || '');
     if (/[ .](?:\d{3,4}p|web|bluray|hdtv|x26[45])[ .-]/i.test(last)) return last;
   } catch {}
   return '';
@@ -115,7 +117,7 @@ export function streamReleaseName(stream) {
     if (line) return line;
   }
   try {
-    const last = decodeURIComponent(new URL(stream.url).pathname.split('/').pop() || '');
+    const last = decodeURIComponent(webUrl(stream.url).pathname.split('/').pop() || '');
     if (/\.(?:mkv|mp4|m4v|avi|mov|webm)$/i.test(last)) return last;
   } catch {}
   return '';

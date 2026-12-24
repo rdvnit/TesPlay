@@ -2,6 +2,7 @@ import { cleanText, httpError } from "./security.js";
 import { validateLoadedCategories } from './iptv-selection.js';
 import { validateChannelsConfig } from "./channels-dvr.js";
 import { validateJellyfinConfig } from "./jellyfin.js";
+import { networkAddress } from "./media.js";
 
 export const supportedConnections = [
   "channels",
@@ -27,6 +28,31 @@ const editablePublicConfigFields = new Set([
   "authMode",
 ]);
 
+// Secrets stored for a server address, and the field a person types to replace them.
+const mediaServerSecrets = { stored: ["password", "accessToken"], entry: "password" };
+const addressSecrets = {
+  xtream: { stored: ["password"], entry: "password" },
+  plex: { stored: ["token", "profileTokens"], entry: "token" },
+  jellyfin: mediaServerSecrets,
+  emby: mediaServerSecrets,
+  silo: mediaServerSecrets,
+};
+const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
+function secretsForNewAddress(type, config, existing) {
+  const secrets = addressSecrets[type];
+  if (!secrets || !existing || config?.url === undefined || config.url === existing.config.url) return config;
+  const origin = originOf(config.url);
+  if (origin && origin === originOf(existing.config.url)) return config;
+  if (!secrets.stored.some((field) => existing.config[field])) return config;
+  if (typeof config[secrets.entry] !== "string" || !config[secrets.entry].trim())
+    throw httpError(400, `The server address changed. Enter the ${type === "plex" ? "Plex token" : "password"} again to save it with the new address.`);
+  return {
+    ...(type === "plex" ? { profileTokens: {}, serverId: "" } : {}),
+    ...(secrets === mediaServerSecrets ? { accessToken: null, userId: null } : {}),
+    ...config,
+  };
+}
+
 export function validateConnection(value, existing) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw httpError(400, "Connection details are required.");
@@ -39,12 +65,13 @@ export function validateConnection(value, existing) {
     value.name === undefined && existing
       ? existing.name
       : cleanText(value.name || type, "Connection name", 80);
-  const config = value.config ?? (existing ? undefined : {});
+  let config = value.config ?? (existing ? undefined : {});
   if (
     config !== undefined &&
     (!config || typeof config !== "object" || Array.isArray(config))
   )
     throw httpError(400, "Connection settings must be a JSON object.");
+  config = secretsForNewAddress(type, config, existing);
   const merged = { ...(existing?.config ?? {}), ...(config ?? {}) };
   if (type === "channels") validateChannelsConfig(merged);
   if (type === "jellyfin") validateJellyfinConfig(merged);
@@ -79,8 +106,20 @@ export function createConnectionContext(store) {
     if (c.shared) throw httpError(403, 'Only the connection owner can manage this shared connection.');
     return c;
   }
+  function assertHomeNetwork(ownerId, config, existing) {
+    const allowed = store.privateHosts(ownerId, { ...existing?.config, ...config }, existing?.id);
+    for (const field of ["url", "guideUrl"]) {
+      if (!config?.[field] || config[field] === existing?.config[field]) continue;
+      let address;
+      try { address = networkAddress(config[field]); } catch { continue; }
+      if (address.private && !allowed.includes(address.host) && !allowed.includes(address.exact))
+        throw httpError(400, "This is a home network address, and your account can't use those. Ask the server owner to turn on home network addresses for you.");
+    }
+  }
   return {
     getManagedConnection,
+    homeNetwork: (userId) => store.homeNetwork(userId),
+    privateHosts: (userId, config) => store.privateHosts(userId, config),
     getConnection(req, id) {
       return store.visibleConnection(req.user.id, id);
     },
@@ -92,8 +131,10 @@ export function createConnectionContext(store) {
       const existing = value.id
         ? (allowShared ? store.visibleConnection(req.user.id, value.id) : getManagedConnection(req, value.id))
         : null;
-      return store.saveConnection(existing?.ownerId || req.user.id, {
-        ...validateConnection(value, existing),
+      const ownerId = existing?.ownerId || req.user.id, valid = validateConnection(value, existing);
+      assertHomeNetwork(ownerId, valid.config, existing);
+      return store.saveConnection(ownerId, {
+        ...valid,
         ...(value.id ? { id: value.id } : {}),
       });
     },
@@ -105,7 +146,7 @@ export function registerConnectionRoutes(app, { store, ctx, requireOwner }) {
     res.json({ connections: store.visibleConnections(req.user.id) }),
   );
   app.get("/api/connections/:id/config", requireOwner, (req, res) => {
-    const { config, ...connection } = ctx.getManagedConnection(req, req.params.id);
+    const { config, ownerId, privateHosts, ...connection } = ctx.getManagedConnection(req, req.params.id);
     res.json({
       connection,
       config: Object.fromEntries(

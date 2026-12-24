@@ -86,7 +86,7 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
       .catch(() => {});
     return () => controller.abort();
   }, [cacheIdentity, connected, connections, refresh, starredChannelsKey]);
-  const youtube = connections.find(c => c.type === 'youtube' && c.configured && c.authMode === 'oauth' && c.oauthAuthorized);
+  const youtube = connections.find(c => c.type === 'youtube' && !c.shared && c.configured && c.authMode === 'oauth' && c.oauthAuthorized);
   useEffect(() => {
     if (!signedIn || !youtube) { setLatest([]); return; }
     const controller = new AbortController();
@@ -250,7 +250,7 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
 
       {complete && <>{connected && connections.map(c => {
         const result = visibleResults[c.id], name = c.type === 'youtube' ? 'YouTube' : c.name;
-        const empty = !pending.includes(c.id) && result && !result.issues.length && !result.shelves.some(s => s.items.length);
+        const empty = !(c.type === 'youtube' && c.shared) && !pending.includes(c.id) && result && !result.issues.length && !result.shelves.some(s => s.items.length);
         if (!result?.issues.length && !empty) return null;
         return <div key={c.id} className="tp-notes">
           {result.issues.map((issue, index) => <div className="tp-note" role="status" key={index}><div><b>{name}</b><p>{issue}</p></div><Button small onClick={() => onBrowse(c)}>Open source</Button></div>)}

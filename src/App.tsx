@@ -25,7 +25,7 @@ import {
   Lock,
 } from "lucide-react";
 import ProfileEditor, { CodePrompt, ProfileFace } from "./ProfileEditor";
-import { api, errorMessage } from "./api";
+import { api, ApiError, errorMessage } from "./api";
 import { Brand, Busy, Empty, Modal, MediaDetailsContext } from "./components";
 import type {
   Auth,
@@ -163,6 +163,12 @@ export default function App() {
   const [deleteProfileId,setDeleteProfileId]=useState<string|null>(null);
   const [editProfileId, setEditProfileId] = useState<string | null>(null), [householdCode, setHouseholdCode] = useState(false);
   const [codeAsk, setCodeAsk] = useState<{ title: string; note?: string; run: (code: string) => Promise<void> } | null>(null);
+  const [pickerRound, setPickerRound] = useState(0);
+  const needsProfile = !!auth?.user && auth.scope !== 'remote' && !auth.activeProfileId;
+  const withCode = useCallback((send: (householdCode?: string) => Promise<void>) => send().catch(reason => {
+    if (!(reason instanceof ApiError) || reason.code !== 'household_code') throw reason;
+    setCodeAsk({ title: 'Household code', note: 'Connecting to this screen changes the profile.', run: async code => { await send(code); setCodeAsk(null); } });
+  }), []);
   const settingsUnlocked = useRef(false);
   const switchedDetails = useRef(''), detailsKey = useRef('');
   if (!details) switchedDetails.current = '';
@@ -172,7 +178,7 @@ export default function App() {
   const remoteSnapshot = useRef<{key:string;state:RemotePlayback}|null>(null);
   const remoteMode=!rearScreen&&(auth?.scope==='remote'||auth?.deviceMode==='remote'||view==='remote');
   const activeRemoteRoom=remoteMode ? auth?.remoteRoomId || controllerRoom : controllerRoom;
-  const reportingUser=auth?.user && auth.scope!=='remote' && !remoteMode ? auth.user.id : null;
+  const reportingUser=auth?.user && !needsProfile && auth.scope!=='remote' && !remoteMode ? auth.user.id : null;
   const screenNeeded=!!player||!!details;
   useLayoutEffect(()=>{
     const report=async()=>{await reportScreen(reportingUser)?.catch(()=>{});};
@@ -196,7 +202,7 @@ export default function App() {
   playerDockRef.current = playerDock;
   const dockRequest = useRef<HTMLElement | null>(null);
   useEffect(() => { dockRequest.current = null; }, [playerDock]);
-  const signedIn = !!auth?.user && (!rearScreen || auth?.scope!=='remote');
+  const signedIn = !!auth?.user && !needsProfile && (!rearScreen || auth?.scope!=='remote');
   const [browseCategory,setBrowseCategory]=useState('');
   const [browseParent,setBrowseParent] = useState<MediaItem|undefined>();
   const [youtubeChannel,setYouTubeChannel] = useState<{id:string;title:string}|undefined>();
@@ -214,7 +220,7 @@ export default function App() {
   const showToast = useCallback((text: string) => setToast(text), []);
   const onPreferencesError = useCallback((reason: unknown) => showToast(errorMessage(reason)), [showToast]);
   const { preferences, ready: preferencesReady, busy: preferencesBusy, reloadPreferences, updatePreferences } = useAccountPreferences({
-    userId: auth?.user?.id,
+    userId: needsProfile ? undefined : auth?.user?.id,
     canWrite: auth?.scope !== 'remote',
     onError: onPreferencesError,
     loaded: shell?.preferences,
@@ -250,7 +256,7 @@ export default function App() {
   }, []);
   const askedWho = useRef(false);
   useLayoutEffect(() => {
-    if (askedWho.current || rearScreen || remoteMode || !auth?.user || auth.scope === "remote" || (auth.profiles?.length || 0) < 2) return;
+    if (askedWho.current || rearScreen || remoteMode || !auth?.user || auth.scope === "remote" || needsProfile || (auth.profiles?.length || 0) < 2) return;
     askedWho.current = true;
     if (!firstAskThisSession(auth.user.id)) return;
     const preferred = auth.profiles.find(p => p.id === readStartupProfile(auth.user!.id));
@@ -282,9 +288,13 @@ export default function App() {
       const code=new URLSearchParams(location.search).get('remote');
       const token=new URLSearchParams(location.hash.slice(1)).get('token');
       if(code&&token){
-        const value=await api<Auth & {roomId:string}>('/auth/remote/redeem',{code,token});
-        const url=new URL(location.href);url.searchParams.delete('remote');url.searchParams.set('view','remote');url.hash='';history.replaceState(null,'',url.pathname+url.search);
-        return value;
+        let value:Auth|undefined;
+        await withCode(async householdCode=>{
+          value=await api<Auth & {roomId:string}>('/auth/remote/redeem',{code,token,householdCode});
+          const url=new URL(location.href);url.searchParams.delete('remote');url.searchParams.set('view','remote');url.hash='';history.replaceState(null,'',url.pathname+url.search);
+          if(householdCode)setAuth(value);
+        });
+        if(value)return value;
       }
       return api<Auth>('/auth/status');
     })();
@@ -657,7 +667,84 @@ export default function App() {
       onNext={item=>open(item,{sourceId:'auto'})}
       onFailed={()=>{const next=nextCopy(player);if(!next)return;showToast(`${player.source} couldn't play ${player.title}. Trying the copy from ${next.source}.`);open(next);}}/>
   </Suspense>;
-  if (rearScreen)return <><Suspense fallback={<div className="boot"><Brand/></div>}><RearScreen auth={auth} roomId={roomId} paired={screenPaired} onPairState={setScreenPaired} onAuth={setAuth} onDisconnect={disconnectRearRemote} serverError={fatal}/></Suspense>{playerView}{stremioPicker}</>;
+  const closeProfiles = () => { setProfileOpen(false); setProfileMode('pick'); setProfileName(''); setPickerRound(n => n + 1); };
+  const profilePicker = auth?.user && (profileOpen || needsProfile) && (
+        <Modal key={pickerRound} title="Profiles" onClose={closeProfiles} className="tp pf-full" header={<></>}>
+          {!needsProfile && <button type="button" className="pf-close" aria-label="Close" onClick={closeProfiles}><X aria-hidden="true" /></button>}
+          <h1 className="pf-title">{profileMode === 'edit' ? 'Edit profiles' : 'Who’s watching?'}</h1>
+          <ul className="pf-grid" aria-label="Who’s watching?">
+            {auth.profiles.map((p) => {
+              const current = p.id === auth.activeProfileId;
+              const editing = profileMode === 'edit';
+              return <li className="pf-cell" key={p.id}>
+                <button type="button" className="pf-face" aria-current={current || undefined} disabled={profileBusy}
+                  aria-label={editing ? `Edit ${p.name}` : current ? `${p.name}, watching now` : `Switch to ${p.name}${p.locked ? ', locked' : ''}`}
+                  onClick={async () => {
+                    if (current && profileMode !== 'edit') { setProfileOpen(false); return; }
+                    if (profileMode === 'edit') { setEditProfileId(p.id); void api<{ householdCode: boolean }>("/profiles").then(r => setHouseholdCode(r.householdCode)).catch(() => {}); return; }
+                    const select = async (code?: string) => {
+                      await api(`/profiles/${p.id}/select`, code ? { code } : {});
+                      settingsUnlocked.current = false;
+                      askedWho.current = true;
+                      firstAskThisSession(auth.user!.id);
+                      await reloadAuth();
+                      setProfileOpen(false); setCodeAsk(null);
+                      setPlayer(null);
+                      if (!needsProfile) setView("home");
+                    };
+                    if (p.locked || activeProfile?.kids) { setCodeAsk({ title: `Open ${p.name}`, note: p.locked ? "This profile is locked with the household code." : "Leaving a kids profile needs the household code.", run: select }); return; }
+                    setProfileBusy(true);
+                    try {
+                      await select();
+                    } catch (e) {
+                      showToast(errorMessage(e));
+                    } finally {
+                      setProfileBusy(false);
+                    }
+                  }}>
+                  <ProfileFace profile={p}>
+                    {editing ? <span className="pf-badge"><Pencil /></span> : current ? <span className="pf-badge"><Check /></span> : p.locked && <span className="pf-lock"><Lock /></span>}
+                  </ProfileFace>
+                  <span className="pf-name">{p.name}</span>
+                </button>
+              </li>;
+            })}
+            {profileMode !== 'edit' && !needsProfile && <li className="pf-cell">
+              <button type="button" className="pf-face" aria-expanded={profileMode === 'add'} onClick={() => setProfileMode(mode => mode === 'add' ? 'pick' : 'add')}>
+                <span className="pf-avatar pf-plus" aria-hidden="true"><Plus /></span>
+                <span className="pf-name">Add</span>
+              </button>
+            </li>}
+          </ul>
+          {profileMode === 'add' && <form className="pf-addform"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setProfileBusy(true);
+              try {
+                await api("/profiles", { name: profileName, color: ACCENTS[auth.profiles.length % ACCENTS.length] });
+                await reloadAuth();
+                setProfileName("");
+                setProfileMode('pick');
+              } catch (err) {
+                showToast(errorMessage(err));
+              } finally {
+                setProfileBusy(false);
+              }
+            }}>
+            <input className="tp-input" autoFocus required value={profileName} onChange={(e) => setProfileName(e.target.value)} placeholder="Name" aria-label="New profile name" maxLength={40} />
+            <button type="submit" className="tp-btn small" disabled={profileBusy || !profileName.trim()}>Add</button>
+          </form>}
+          {profileMode === 'edit' && <p className="pf-note">Tap a profile to edit it.</p>}
+          <div className="pf-actions">
+            {needsProfile ? <button type="button" className="pf-action" onClick={() => void api('/auth/logout', {}).then(reloadAuth).catch(e => showToast(errorMessage(e)))}>Sign out</button> : <>
+            <button type="button" className="pf-action" onClick={() => { setProfileOpen(false); setProfileMode('pick'); showSettings("root"); }}><Settings aria-hidden="true" />Settings</button>
+            <button type="button" className="pf-action" aria-pressed={profileMode === 'edit'} onClick={() => setProfileMode(mode => mode === 'edit' ? 'pick' : 'edit')}>{profileMode === 'edit' ? <><Check aria-hidden="true" />Done</> : <><Pencil aria-hidden="true" />Edit</>}</button>
+            </>}
+          </div>
+        </Modal>
+  );
+  const codePrompt = codeAsk && <CodePrompt title={codeAsk.title} note={codeAsk.note} onClose={() => setCodeAsk(null)} onCode={codeAsk.run} />;
+  if (rearScreen)return <><Suspense fallback={<div className="boot"><Brand/></div>}><RearScreen auth={auth} roomId={roomId} paired={screenPaired} onPairState={setScreenPaired} onAuth={setAuth} onDisconnect={disconnectRearRemote} serverError={fatal}/></Suspense>{playerView}{stremioPicker}{profilePicker}{codePrompt}</>;
   if (fatal)
     return (
       <div className="fatal">
@@ -702,7 +789,8 @@ export default function App() {
         }}
       /></Suspense>
     );
-  if(remoteMode)return <><Suspense fallback={<Busy label="Opening your cinema" />}><Remote hideYouTubeShorts={hideYouTubeShorts} key={auth.activeProfileId} auth={auth} onAuth={setAuth} onExit={exitRemote} onSessionLost={reloadAuth} room={activeRemoteRoom} setRoom={setControllerRoom} connections={connections} library={rawLibrary} onOpen={open} onFavorite={favorite} onStar={star} onAddQueue={item=>updateQueue('add',item)} onClearQueue={()=>updateQueue('clear')} onRemoveQueue={item=>updateQueue('remove',item)} onReloadLibrary={loadLibrary}/></Suspense>{stremioPicker}{toast&&<div className="toast" role="status">{toast}</div>}</>;
+  if (needsProfile) return <div className="boot"><Brand />{profilePicker}{codePrompt}{toast && <div className="toast" role="status">{toast}</div>}</div>;
+  if(remoteMode)return <><Suspense fallback={<Busy label="Opening your cinema" />}><Remote withCode={withCode} hideYouTubeShorts={hideYouTubeShorts} key={auth.activeProfileId} auth={auth} onAuth={setAuth} onExit={exitRemote} onSessionLost={reloadAuth} room={activeRemoteRoom} setRoom={setControllerRoom} connections={connections} library={rawLibrary} onOpen={open} onFavorite={favorite} onStar={star} onAddQueue={item=>updateQueue('add',item)} onClearQueue={()=>updateQueue('clear')} onRemoveQueue={item=>updateQueue('remove',item)} onReloadLibrary={loadLibrary}/></Suspense>{stremioPicker}{codePrompt}{toast&&<div className="toast" role="status">{toast}</div>}</>;
   const heroView = ["home", "movies", "series", "apps"].includes(view);
   return (
     <MediaDetailsContext.Provider value={{onDetails:inspect,onPlay:open}}><div className="app-shell" data-navigation-overlay={heroView && !controllerRoom}>
@@ -825,82 +913,12 @@ export default function App() {
         <Suspense fallback={null}><PairRemote onClose={() => setPairOpen(false)} onReady={setRoomId} /></Suspense>
       )}
       {deleteProfileId&&<Modal title="Remove this profile?" onClose={()=>{if(!profileBusy)setDeleteProfileId(null);}}><p>{auth.profiles.find(p=>p.id===deleteProfileId)?.name}’s viewing history, watchlist, playlist and saved preferences will be removed. This cannot be undone.</p><div className="form-actions"><button className="button danger" disabled={profileBusy} onClick={async()=>{setProfileBusy(true);try{await api(`/profiles/${deleteProfileId}`,{},'DELETE');if(deleteProfileId===auth.activeProfileId){setPlayer(null);setRoomId('');setControllerRoom('');setView('home');}await reloadAuth();setDeleteProfileId(null);showToast('Profile removed.');}catch(e){showToast(errorMessage(e));}finally{setProfileBusy(false);}}}>{profileBusy?'Removing…':'Remove profile'}</button><button className="button ghost" disabled={profileBusy} onClick={()=>setDeleteProfileId(null)}>Cancel</button></div></Modal>}
-      {profileOpen && (
-        <Modal title="Profiles" onClose={() => { setProfileOpen(false); setProfileMode('pick'); setProfileName(''); }} className="tp pf-full" header={<></>}>
-          <button type="button" className="pf-close" aria-label="Close" onClick={() => { setProfileOpen(false); setProfileMode('pick'); setProfileName(''); }}><X aria-hidden="true" /></button>
-          <h1 className="pf-title">{profileMode === 'edit' ? 'Edit profiles' : 'Who’s watching?'}</h1>
-          <ul className="pf-grid" aria-label="Who’s watching?">
-            {auth.profiles.map((p) => {
-              const current = p.id === auth.activeProfileId;
-              const editing = profileMode === 'edit';
-              return <li className="pf-cell" key={p.id}>
-                <button type="button" className="pf-face" aria-current={current || undefined} disabled={profileBusy}
-                  aria-label={editing ? `Edit ${p.name}` : current ? `${p.name}, watching now` : `Switch to ${p.name}${p.locked ? ', locked' : ''}`}
-                  onClick={async () => {
-                    if (current && profileMode !== 'edit') { setProfileOpen(false); return; }
-                    if (profileMode === 'edit') { setEditProfileId(p.id); void api<{ householdCode: boolean }>("/profiles").then(r => setHouseholdCode(r.householdCode)).catch(() => {}); return; }
-                    const select = async (code?: string) => {
-                      await api(`/profiles/${p.id}/select`, code ? { code } : {});
-                      settingsUnlocked.current = false;
-                      await reloadAuth();
-                      setProfileOpen(false); setCodeAsk(null);
-                      setPlayer(null);
-                      setView("home");
-                    };
-                    if (p.locked || activeProfile?.kids) { setCodeAsk({ title: `Open ${p.name}`, note: p.locked ? "This profile is locked with the household code." : "Leaving a kids profile needs the household code.", run: select }); return; }
-                    setProfileBusy(true);
-                    try {
-                      await select();
-                    } catch (e) {
-                      showToast(errorMessage(e));
-                    } finally {
-                      setProfileBusy(false);
-                    }
-                  }}>
-                  <ProfileFace profile={p}>
-                    {editing ? <span className="pf-badge"><Pencil /></span> : current ? <span className="pf-badge"><Check /></span> : p.locked && <span className="pf-lock"><Lock /></span>}
-                  </ProfileFace>
-                  <span className="pf-name">{p.name}</span>
-                </button>
-              </li>;
-            })}
-            {profileMode !== 'edit' && <li className="pf-cell">
-              <button type="button" className="pf-face" aria-expanded={profileMode === 'add'} onClick={() => setProfileMode(mode => mode === 'add' ? 'pick' : 'add')}>
-                <span className="pf-avatar pf-plus" aria-hidden="true"><Plus /></span>
-                <span className="pf-name">Add</span>
-              </button>
-            </li>}
-          </ul>
-          {profileMode === 'add' && <form className="pf-addform"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setProfileBusy(true);
-              try {
-                await api("/profiles", { name: profileName, color: ACCENTS[auth.profiles.length % ACCENTS.length] });
-                await reloadAuth();
-                setProfileName("");
-                setProfileMode('pick');
-              } catch (err) {
-                showToast(errorMessage(err));
-              } finally {
-                setProfileBusy(false);
-              }
-            }}>
-            <input className="tp-input" autoFocus required value={profileName} onChange={(e) => setProfileName(e.target.value)} placeholder="Name" aria-label="New profile name" maxLength={40} />
-            <button type="submit" className="tp-btn small" disabled={profileBusy || !profileName.trim()}>Add</button>
-          </form>}
-          {profileMode === 'edit' && <p className="pf-note">Tap a profile to edit it.</p>}
-          <div className="pf-actions">
-            <button type="button" className="pf-action" onClick={() => { setProfileOpen(false); setProfileMode('pick'); showSettings("root"); }}><Settings aria-hidden="true" />Settings</button>
-            <button type="button" className="pf-action" aria-pressed={profileMode === 'edit'} onClick={() => setProfileMode(mode => mode === 'edit' ? 'pick' : 'edit')}>{profileMode === 'edit' ? <><Check aria-hidden="true" />Done</> : <><Pencil aria-hidden="true" />Edit</>}</button>
-          </div>
-        </Modal>
-      )}
+      {profilePicker}
       {editProfileId && auth?.profiles.some(p => p.id === editProfileId) && <ProfileEditor profile={auth.profiles.find(p => p.id === editProfileId)!} householdCode={householdCode}
         canRemove={auth.profiles.length > 1} onClose={() => setEditProfileId(null)}
         onRemove={() => { setEditProfileId(null); setProfileOpen(false); setProfileMode('pick'); setDeleteProfileId(editProfileId); }}
         onSaved={async message => { const r = await api<{ householdCode: boolean }>("/profiles"); setHouseholdCode(r.householdCode); await reloadAuth(); if (message !== 'Household code saved.') setEditProfileId(null); showToast(message); }} />}
-      {codeAsk && <CodePrompt title={codeAsk.title} note={codeAsk.note} onClose={() => setCodeAsk(null)} onCode={codeAsk.run} />}
+      {codePrompt}
       {epgItem && (
         <Modal title={`On ${epgItem.title}`} onClose={() => setEpgItem(null)}>
           {epgError ? (

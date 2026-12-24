@@ -80,6 +80,10 @@ test('aborted home requests reject instead of publishing rows for the previous p
   await assert.rejects(loadHomeConnection(connection('plex'), async () => { controller.abort(); return { items: [item('old-profile')] }; }, controller.signal), { name: 'AbortError' });
 });
 
+test('Home asks nothing of a YouTube source that someone else shared', async () => {
+  const c = { ...connection('youtube'), authMode: 'oauth', oauthAuthorized: true, shared: true };
+  assert.deepEqual(await loadHomeConnection(c, () => assert.fail('no request expected'), new AbortController().signal), { shelves: [], issues: [] });
+});
 test('YouTube home keeps each starred channel rail in newest-first upload order',async()=>{
   const c={...connection('youtube'),authMode:'oauth',oauthAuthorized:true};
   const newest=item('Newest','video','youtube'),older=item('Older','video','youtube');

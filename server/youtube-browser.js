@@ -18,8 +18,11 @@ export function youtubeDuration(value) {
 export const LATEST_REFRESH_MS = 15 * 60 * 1000, LATEST_CHANNELS_PER_REFRESH = 25;
 const LATEST_PER_CHANNEL = 10, LATEST_ITEMS = 60, SHORTS_SECONDS = 180;
 export function registerYouTubeBrowser(app, { connection, request, route, art, cached, cacheKey, library, stars = () => [], account = async () => null, preferences = () => ({}), now = Date.now }) {
+  // A member browses a shared source with the owner's Google sign-in, so only public answers may reach them.
+  const borrowed = async (req, c) => !!c.shared && !(await account(req, c));
   const personal = async (req, c) => {
     if (await account(req, c)) return;
+    if (c.shared) throw providerError('This YouTube source is shared with you. Its subscriptions, playlists and suggestions belong to its owner.', 403);
     if (!(c.config.authMode === 'oauth' || (c.config.authMode !== 'apiKey' && c.config.refreshToken)) || !(c.config.accessToken || c.config.refreshToken))
       throw providerError('Connect your Google account in YouTube settings to see subscriptions, playlists and personal suggestions. An API key only supports public browsing.', 409);
   };
@@ -33,8 +36,13 @@ export function registerYouTubeBrowser(app, { connection, request, route, art, c
   };
   const withDurations = async (req,c,items) => {
     if (!items.length) return items;
+    const ids=items.map(i=>i.id).sort().join(',');
+    if (await borrowed(req,c)) {
+      const data=await cached(cacheKey(c)+':public:'+ids,()=>request(req,c,'videos',{part:'status,contentDetails',id:ids}),300);
+      const open=new Map(rows(data.items).filter(x=>x.status?.privacyStatus==='public').map(x=>[x.id,youtubeDuration(x.contentDetails?.duration)]));
+      return items.filter(item=>open.has(item.id)).map(item=>({...item,...(open.get(item.id)?{duration:open.get(item.id)}:{})}));
+    }
     try {
-      const ids=items.map(i=>i.id).sort().join(',');
       const data=await cached(cacheKey(c)+':durations:'+ids,()=>request(req,c,'videos',{part:'contentDetails',id:ids}),300);
       const durations=new Map(rows(data.items).map(x=>[x.id,youtubeDuration(x.contentDetails?.duration)]));
       return items.map(item=>({...item,...(durations.get(item.id)?{duration:durations.get(item.id)}:{})}));
@@ -70,8 +78,12 @@ export function registerYouTubeBrowser(app, { connection, request, route, art, c
     res.json({ playlists: rows(data.items).map(x => ({ id: x.id, title: text(x.snippet?.title), thumbnail: art(req, c, x.snippet?.thumbnails?.medium?.url), videoCount: x.contentDetails?.itemCount || 0 })), nextPageToken: data.nextPageToken || null });
   }));
   app.get(root + '/playlist/:playlistId/videos', route(async (req, res) => {
-    const c = connection(req, req.params.connectionId, 'youtube');
-    res.json(await videos(req, c, req.params.playlistId, pageToken(req)));
+    const c = connection(req, req.params.connectionId, 'youtube'), id = playlistId(req.params.playlistId);
+    if (await borrowed(req, c)) {
+      const found = await cached(cacheKey(c) + ':playlist-status:' + id, () => request(req, c, 'playlists', { part: 'status', id }), 300);
+      if (rows(found.items)[0]?.status?.privacyStatus !== 'public') throw providerError('This playlist is not public.', 404);
+    }
+    res.json(await videos(req, c, id, pageToken(req)));
   }));
   app.get(root + '/search', route(async (req, res) => {
     const c = connection(req, req.params.connectionId, 'youtube');
@@ -150,7 +162,8 @@ export function registerYouTubeBrowser(app, { connection, request, route, art, c
   app.get(root + '/feed', route(async (req, res) => {
     const c = connection(req, req.params.connectionId, 'youtube'); await personal(req, c);
     if(!stars(req).some(s=>s.connectionId===c.id && s.kind==='channel')) return res.json({items:[],channelRows:[],nextOffset:null,totalChannels:0,basis:'starred-subscriptions'});
-    const subscribed = await cached(cacheKey(c) + ':' + ((await account(req, c))?.accountId || '') + ':subscriptions:all:avatars', async () => {
+    const accountKey = cacheKey(c) + ':' + ((await account(req, c))?.accountId || '');
+    const subscribed = await cached(accountKey + ':subscriptions:all:avatars', async () => {
       const all = new Map(); let token = {};
       for (let page = 0; page < 100; page++) {
         const data = await request(req, c, 'subscriptions', { part: 'snippet', mine: 'true', order: 'unread', maxResults: '50', ...token });
@@ -175,7 +188,7 @@ export function registerYouTubeBrowser(app, { connection, request, route, art, c
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > ordered.length) throw providerError('Invalid feed page.');
     const selected = ordered.slice(offset, offset + 8);
     const results = await Promise.allSettled(selected.map(async id => {
-      const data = await cached(cacheKey(c) + ':uploads:' + id, async () => {
+      const data = await cached(accountKey + ':uploads:' + id, async () => {
         const channel = await request(req, c, 'channels', { part: 'contentDetails', id });
         const uploads = channel.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
         return uploads ? request(req, c, 'playlistItems', { part: 'snippet,contentDetails', playlistId: uploads, maxResults: '8' }) : { items: [] };
@@ -188,4 +201,5 @@ export function registerYouTubeBrowser(app, { connection, request, route, art, c
     if (results.length && results.every(r => r.status === 'rejected')) throw providerError('Your subscription videos could not load. Check Google authorization and API quota, then retry.', 502);
     res.json({ items, channelRows, starredChannels, nextOffset: offset + selected.length < ordered.length ? offset + selected.length : null, totalChannels: ordered.length, partial: results.some(r => r.status === 'rejected'), basis: 'starred-subscriptions' });
   }));
+  return { withDurations, borrowed };
 }

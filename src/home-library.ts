@@ -33,6 +33,7 @@ export async function loadHomeConnection(c: Connection, request: Request, signal
       collect(await Promise.allSettled(catalogs.map(entry => catalog(entry.type, '', entry.id))), catalogs.map(entry=>entry.name),
         (result,index)=>shelf(catalogs[index].id,catalogs[index].name,result.items,{kind:catalogs[index].type,category:catalogs[index].id}));
     } else if (c.type === 'youtube') {
+      if (c.shared) return { shelves, issues };
       if (c.authMode !== 'oauth' || !c.oauthAuthorized) return { shelves, issues: ['Connect Google in YouTube settings to load your subscription videos.'] };
       const offsets=new Set<number>(); let offset: number | undefined;
       do {

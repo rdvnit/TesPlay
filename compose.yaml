@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e}
     image: ${APP_IMAGE:-tesplay:local}
     restart: unless-stopped
     init: true
@@ -53,7 +53,7 @@ services:
       context: .
       dockerfile: Dockerfile.youtube
       args:
-        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e}
         YT_DLP_VERSION: ${YT_DLP_VERSION:-2026.12.12}
     image: ${YOUTUBE_IMAGE:-tesplay-youtube:local}
     restart: unless-stopped
@@ -76,7 +76,7 @@ services:
       retries: 3
 
   cloudflared:
-    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c}
     profiles: [tunnel]
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]

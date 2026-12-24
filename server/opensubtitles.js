@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { rateLimit } from "express-rate-limit";
 import { providerError } from "./media.js";
+import { removeClosed } from "./text.js";
 
 const API = "https://api.opensubtitles.com/api/v1";
 const HOSTS = ["api.opensubtitles.com", "vip-api.opensubtitles.com"];
@@ -25,9 +26,7 @@ export function srtToVtt(input) {
     const at = lines.findIndex((l) => TIMING.test(l));
     if (at < 0 || at > 1) continue;
     const [, start, end] = TIMING.exec(lines[at]);
-    const body = lines.slice(at + 1).map((l) => l
-      .replace(/\{\\[^}]*\}/g, "")
-      .replace(/<(?!\/?[ibu]>)[^>]*>/gi, "")
+    const body = lines.slice(at + 1).map((l) => removeClosed(removeClosed(l, /\{\\[^}]*\}/g, "}"), /<(?!\/?[ibu]>)[^>]*>/gi, ">")
       .trimEnd()).filter(Boolean);
     if (body.length) cues.push(`${timestamp(start)} --> ${timestamp(end)}\n${body.join("\n")}`);
   }

@@ -1,4 +1,4 @@
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import {
   SESSION_COOKIE,
   constantTimeEqual,
@@ -17,18 +17,27 @@ import {
 } from "./player-preferences.js";
 import { validateUsername } from "./auth-context.js";
 import { browserLabel } from "./browser-sessions.js";
+const signInName = (req) =>
+  String(req.body?.username ?? req.body?.email ?? "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 254);
 export async function registerAuthRoutes(
   app,
   { store, setupToken, authStatus, startSession },
 ) {
-  const authLimit = rateLimit({
+  const signInLimit = (limit, extra) => rateLimit({
     windowMs: 15 * 60_000,
-    limit: 20,
+    limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     skipSuccessfulRequests: true,
     message: { error: "Too many sign-in attempts. Try again in 15 minutes." },
+    ...extra,
   });
+  // A refusal by the name limit must not use up the address limit for everyone else behind the same address.
+  const addressLimit = signInLimit(100, { requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode === 429 });
+  const nameLimit = signInLimit(20, { keyGenerator: (req) => `${ipKeyGenerator(req.ip)} ${signInName(req)}` });
   const setupLimit = rateLimit({
     windowMs: 15 * 60_000,
     limit: 10,
@@ -71,12 +80,8 @@ export async function registerAuthRoutes(
     res.status(201).json(authStatus(req));
   });
   const dummyHash = await hashPassword(randomToken());
-  app.post("/api/auth/login", authLimit, async (req, res) => {
-    const identity = String(req.body?.username ?? req.body?.email ?? "")
-      .trim()
-      .toLowerCase()
-      .slice(0, 254);
-    const user = store.findUser(identity);
+  app.post("/api/auth/login", addressLimit, nameLimit, async (req, res) => {
+    const user = store.findUser(signInName(req));
     const passwordMatches = await verifyPassword(
       req.body?.password,
       user?.password_hash ?? dummyHash,
@@ -95,6 +100,7 @@ export function registerSessionRoutes(app, { store, remote, publicUrl, qrAuth })
   const passwordLimit = rateLimit({
     windowMs: 15 * 60_000,
     limit: 10,
+    keyGenerator: (req) => req.user.id,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     skipSuccessfulRequests: true,

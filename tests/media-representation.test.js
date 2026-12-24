@@ -12,7 +12,7 @@ async function fixture(t) {
   const provider = http.createServer((req, res) => {
     credentials.push({ entry: req.url === '/episode.mp4', authorization: req.headers.authorization });
     if (req.url === '/episode.mp4') {
-      res.writeHead(302, { Location: `http://203.0.113.11/temporary/viewer-${++redirects}.mp4` });
+      res.writeHead(302, { Location: `http://8.8.4.11/temporary/viewer-${++redirects}.mp4` });
       return res.end();
     }
     const range = parseRange(req.headers.range, state.bytes.length);
@@ -41,7 +41,7 @@ async function fixture(t) {
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const ticket = () => service.register({ user: { id: 'viewer' } }, null, {
-    url: 'http://203.0.113.10/episode.mp4', headers: { Authorization: 'Bearer provider-secret' }, kind: 'video',
+    url: 'http://8.8.4.10/episode.mp4', headers: { Authorization: 'Bearer provider-secret' }, kind: 'video',
   });
   const path = ticket(), url = `http://127.0.0.1:${server.address().port}${path}`;
   const player = new CanvasPlayerEngine({

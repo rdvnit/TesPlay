@@ -86,7 +86,7 @@ async function fixture(t, options = {}) {
     getConnection: (_req, id) => {
       const c = connections.get(id);
       if (!c) throw Object.assign(new Error("Not found"), { status: 404 });
-      return c;
+      return { ...c, privateHosts: c.config?.url ? [new URL(c.config.url).hostname] : [] };
     },
     saveConnection: (_req, c) => {
       const id = c.id || String(++counter);
@@ -148,6 +148,18 @@ test("URL policy rejects loopback, cloud metadata, mapped IPv6, credentials and 
   assert.equal(addressClass("8.8.8.8"), "public");
   assert.equal(addressClass("0:0:0:0:0:0:0:1"), "blocked");
   assert.equal(addressClass("::ffff:169.254.169.254"), "blocked");
+  const classes = {
+    blocked: [
+      "192.0.0.0", "192.0.0.255", "192.0.2.1", "192.88.99.1", "198.18.0.0", "198.19.255.255", "198.51.100.7", "203.0.113.7", "255.255.255.255",
+      "::ffff:198.18.0.1", "::ffff:0:8.8.8.8", "::8.8.8.8", "64:ff9b::808:808", "64:ff9b:1::a00:1", "100::1", "2001::1", "2001:0:808:808::1", "2001:1ff::1",
+      "2001:db8::1", "2001:db8:ffff::1", "2002:a00:1::", "3fff::1", "3fff:fff::1", "4000::1", "5f00::1", "fe80::1", "fec0::1", "feff::1", "ff02::1",
+    ],
+    private: ["100.64.0.1", "100.127.255.255", "172.16.0.1", "172.31.255.255", "fc00::1", "fdff::1", "::ffff:10.0.0.1"],
+    public: ["192.0.1.1", "192.0.3.1", "192.88.98.1", "198.17.255.255", "198.20.0.0", "198.51.101.1", "203.0.112.1", "100.63.255.255", "100.128.0.1",
+      "2001:200::1", "2001:4860:4860::8888", "2003::1", "2606:4700:4700::1111", "2a00:1450::1", "::ffff:8.8.8.8"],
+  };
+  for (const [expected, addresses] of Object.entries(classes))
+    for (const address of addresses) assert.equal(addressClass(address), expected, address);
   await assert.rejects(() => requestRemote("http://169.254.169.254/latest"));
 });
 

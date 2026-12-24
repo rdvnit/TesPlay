@@ -4,7 +4,7 @@ import { validateJellyfinConfig } from '../server/jellyfin.js';
 import { validateConnection } from '../server/connection-routes.js';
 import { appFixture } from './helpers/app-fixture.js';
 
-const HOST = 'http://192.0.2.20:8096';
+const HOST = 'http://10.20.30.20:8096';
 const MOVIE = 'a'.repeat(32), SHOW = 'b'.repeat(32), EP1 = 'c'.repeat(32), EP2 = 'd'.repeat(32), USER = 'e'.repeat(32), BOXSET = '9'.repeat(32);
 const TOKEN = 'jf-secret-access-token';
 const stream = (extra = {}) => ({ Id: 'f'.repeat(32), Container: 'mov,mp4,m4a,3gp,3g2,mj2', Bitrate: 6_000_000, MediaStreams: [
@@ -23,7 +23,7 @@ function jellyfin(state = {}) {
   state.logins = 0; state.media = state.media || stream(); state.quick = state.quick || { authenticated: false };
   return async (url, options) => {
     assert.equal(url.origin, HOST);
-    assert.deepEqual(options.allowedPrivateHosts, ['192.0.2.20']);
+    assert.deepEqual(options.allowedPrivateHosts, ['10.20.30.20']);
     const auth = options.headers?.Authorization || '';
     assert.match(auth, /^MediaBrowser Client="TesPlay", Device="TesPlay", DeviceId="[a-f0-9]{32}", Version="[^"]+"/);
     const p = url.pathname, q = url.searchParams;

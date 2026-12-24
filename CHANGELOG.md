@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+This update closes security problems found in a review of 0.3.0. Update when you can.
+
+- Another account's own source can only use an address on your home network after you turn on "Can use home network addresses" for that person in Settings › Accounts. Sources they already had keep working at the same address.
+- Changing the address of a source asks for its password again (for Plex, the token). A Jellyfin, Emby or Silo account without a password has to be removed and added again.
+- Signing in opens the first profile without a lock. If every profile is locked, TesPlay asks who is watching and wants the household code. That also applies to a car screen signed in with a QR code.
+- Connecting a phone to a screen on a locked profile asks for the household code, unless you scan or type the code shown on that screen.
+- Kids profiles and age limits also apply when a title is played, saved, queued or sent from a phone. A source that gives no age rating can't play films and series on a kids profile.
+- A shared YouTube source gives others search, channels, public playlists and playback. They no longer see your subscriptions, playlists, suggestions or private and unlisted videos.
+- What others watch on a shared Plex source stays in TesPlay. It doesn't reach your Plex history, and they don't see your progress, watched marks or Watchlist.
+- Password sign-in stops for 15 minutes after 20 wrong tries for one name from one address, or 100 from one address. Behind a proxy or tunnel, set `TRUST_PROXY=1`; the start-up log warns when it looks forgotten.
+- Broken or oversized answers from a provider no longer stop the server or hold it up. A playlist with more than 15,000 parts is refused.
+- Servers whose DNS returns made-up addresses in 198.18.0.0/15, as some VPN tools do, can't reach their sources. Turn that DNS option off for TesPlay.
+- The Docker images are pinned to exact versions of Node and cloudflared.
+
 ## 0.3.0 (2026-12-24)
 
 TesPlay has a new interface, five more sources, a full TV guide, server-side conversion and a rebuilt Settings screen. Read [Upgrading to 0.3.0](#upgrading-to-030) before you update an existing installation.

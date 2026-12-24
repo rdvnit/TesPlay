@@ -2,7 +2,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { providerError } from "./media.js";
 
 export const deviceYouTubeAccount = (token) => async (req, c) =>
-  c?.type === "youtube" && c.config?.oauthClient === "device" && c.config.refreshToken && c.config.googleSub
+  c?.type === "youtube" && !c.shared && c.config?.oauthClient === "device" && c.config.refreshToken && c.config.googleSub
     ? { accessToken: await token(req, c), accountId: c.config.googleSub }
     : null;
 
@@ -91,6 +91,8 @@ export function createGoogleAuth({ fetchData, saveConfig, getConnection }) {
             );
           for (const [key, value] of oauthStates)
             if (value.expires < Date.now()) oauthStates.delete(key);
+          const mine = [...oauthStates].filter(([, value]) => value.userId === req.user.id);
+          if (mine.length >= 20) oauthStates.delete(mine[0][0]);
           if (oauthStates.size > 500)
             throw providerError(
               "Too many pending Google sign-ins. Try again shortly.",

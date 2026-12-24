@@ -13,7 +13,8 @@ import { registerAuthRoutes, registerSessionRoutes } from "./auth-routes.js";
 import { createConnectionContext, registerConnectionRoutes } from "./connection-routes.js";
 import { categoryLoaded } from './iptv-selection.js';
 import { createLibraryContext, registerLibraryRoutes } from "./library-routes.js";
-import { registerProfileRoutes } from "./profile-routes.js";
+import { createPlaybackRules } from "./playback-rules.js";
+import { createProfileGuard, registerProfileRoutes } from "./profile-routes.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { registerRemoteRoutes } from "./remote.js";
 import { createMediaService } from "./media.js";
@@ -34,6 +35,11 @@ import {
 const APP_VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export function proxyWarning({ PUBLIC_URL = "", TRUST_PROXY = "" } = process.env) {
+  if (!/^https:/i.test(PUBLIC_URL.trim()) || !/^0*$/.test(TRUST_PROXY.trim())) return null;
+  return "Warning: PUBLIC_URL starts with https, so visitors reach TesPlay through a proxy or tunnel, but TRUST_PROXY is not set. All visitors then seem to share one address, and wrong passwords from one of them can block password sign-in for everyone. If that proxy is the only way in, set TRUST_PROXY=1 in your .env file or container settings and restart TesPlay.";
+}
 
 export async function createApp(options = {}) {
   const production =
@@ -131,6 +137,8 @@ export async function createApp(options = {}) {
     next();
   });
   app.use("/api", csrfProtection({ publicUrl, production }));
+  const guard = createProfileGuard(store);
+  app.use("/api", guard.gate);
   const connectionWriteLimit = rateLimit({
     windowMs: 60_000,
     limit: 20,
@@ -176,6 +184,10 @@ export async function createApp(options = {}) {
     setOpenSubtitles: (value) => store.setSecretSetting("opensubtitles", value),
     dataDir: options.dataDir ?? process.env.DATA_DIR ?? resolve(rootDir, "data"),
   };
+  const rules = createPlaybackRules({ active: guard.active, getConnection: ctx.getConnection, itemLabel: (...args) => ctx.itemLabel?.(...args) });
+  ctx.assertViewable = rules.assertViewable;
+  ctx.canView = (req, item) => { try { rules.assertViewable(req, item); return true; } catch { return false; } };
+  const viewableItem = (req) => rules.viewableItem(req, ownedItem(req));
   ctx.authorizeRemoteMedia = (req, resource) => remote.authorizeMedia(req, resource);
   ctx.media = createMediaService(ctx, options.providerDependencies);
   ctx.transcoder = options.transcoder ?? createTranscoder();
@@ -200,12 +212,13 @@ export async function createApp(options = {}) {
     now: options.googleDevice?.now,
   });
   const setupCodes = registerPhoneSetupRoutes(app, { store, ctx, publicUrl, requireAuth, now: options.setupCodeClock });
-  remote = registerRemoteRoutes(app, { enabled: remoteEnabled, store, getProfileId, validateRemoteItem: ownedItem, requireAuth, authStatus,
+  remote = registerRemoteRoutes(app, { enabled: remoteEnabled, store, getProfileId, validateRemoteItem: ownedItem, checkRemoteItem: viewableItem, requireAuth, authStatus, openProfile: guard.openProfile,
     media: ctx.media, dataDir: options.dataDir ?? process.env.DATA_DIR ?? resolve(rootDir, "data"),
     mediaDependencies: options.remoteMediaDependencies,
     startRemoteSession(req,res,screen) {
       if (req.session?.id === screen.host_session_id) throw httpError(409,'Open this remote link on another browser.');
       if (req.session?.scope === 'full' && req.user?.id === screen.user_id) {
+        guard.openProfile(req,screen.profile_id,req.body?.householdCode,{proven:true});
         store.setRemoteBrowser(req,screen);
         req.session.deviceMode='remote';req.session.remoteRoomId=screen.id;req.session.profileId=screen.profile_id;
         return;
@@ -232,11 +245,11 @@ export async function createApp(options = {}) {
     next();
   });
   registerSessionRoutes(app, { store, remote, publicUrl, qrAuth });
-  registerProfileRoutes(app, { store, getProfileId, authStatus });
+  registerProfileRoutes(app, { store, getProfileId, authStatus, guard });
   const requireConnectionManager=(req,res,next)=>req.session.scope!=='remote' && req.user.canManageConnections?next():next(httpError(403,'This account cannot manage connections.'));
   ctx.requireConnectionManager = requireConnectionManager;
   registerConnectionRoutes(app, { store, ctx, requireOwner:requireConnectionManager });
-  registerLibraryRoutes(app, { store, ctx, getProfileId, visibleLibrary, ownedItem });
+  registerLibraryRoutes(app, { store, ctx, getProfileId, visibleLibrary, ownedItem, viewableItem });
   registerAccountRoutes(app, { store, requireOwner, qrAuth });
   processing.registerRoutes(app, { requireOwner });
   app.use('/api/plex',(req,res,next)=>{
@@ -283,6 +296,7 @@ export async function createApp(options = {}) {
     res.json(settings(req));
   });
   if (options.registerProviders !== false) {
+    rules.registerRoutes(app);
     const { registerProviderRoutes } = await import("./providers.js");
     await registerProviderRoutes(app, ctx, options.providerDependencies);
   }
@@ -367,6 +381,8 @@ if (
   const port = Number(process.env.PORT || 4174);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error("PORT must be a number between 1 and 65535.");
+  const warning = proxyWarning();
+  if (warning) console.warn(warning);
   const instance = await createApp();
   const server = instance.app.listen(
     port,

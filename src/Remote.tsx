@@ -36,7 +36,7 @@ import { Button, Sheet, Switch } from "./design/ui";
 import { beginPlaybackGesture } from "./playback-audio";
 import LiveIndicator from "./LiveIndicator";
 import QrCode, { isLocalOnlyUrl } from "./QrCode";
-import RemoteConnect from "./RemoteConnect";
+import RemoteConnect, { type WithCode } from "./RemoteConnect";
 import RemoteVideoSources from "./RemoteVideoSources";
 import RemoteNavigation from "./RemoteNavigation";
 import type { RemoteTab } from "./RemoteNavigation";
@@ -86,11 +86,13 @@ export default function Remote({
   onAuth,
   onExit,
   onSessionLost,
+  withCode,
 }: {
   auth: Auth;
   onAuth: (value: Auth) => void;
   onExit: () => Promise<void>;
   onSessionLost: () => Promise<void>;
+  withCode: WithCode;
   room: string;
   setRoom: (value: string) => void;
   connections: Connection[];
@@ -282,7 +284,7 @@ export default function Remote({
         <div className="ph-body rm-pair">
           <div className="rm-pair-icon"><Smartphone aria-hidden="true" /></div>
           <h1 className="ph-h1">Your Phone Is the Remote</h1>
-          <RemoteConnect onConnected={connected} />
+          <RemoteConnect onConnected={connected} withCode={withCode} />
           <form
             className="ph-form"
             onSubmit={async (e) => {
@@ -290,13 +292,10 @@ export default function Remote({
               setBusy(true);
               setError("");
               try {
-                const value = await api<Auth & { roomId: string }>(
-                  "/remote/join",
-                  {
-                    code,
-                  },
-                );
-                connected(value, value.roomId);
+                await withCode(async householdCode => {
+                  const value = await api<Auth & { roomId: string }>("/remote/join", { code, householdCode });
+                  connected(value, value.roomId);
+                });
               } catch (reason) {
                 setError(errorMessage(reason));
               } finally {
@@ -321,7 +320,7 @@ export default function Remote({
                 />
               </div>
             </div>
-            <p className="ph-foot">Use the same account and profile as your screen.</p>
+            <p className="ph-foot">Use the same account as your screen.</p>
             <button className="tp-btn primary ph-wide rm-gap" disabled={busy}>
               {busy ? "Connecting…" : "Connect Remote"}
             </button>

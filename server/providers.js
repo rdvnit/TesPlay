@@ -1,8 +1,9 @@
-import { plainText, mediaDate, mediaTime } from "./text.js";
+import { plainText, scalarText, webUrl, mediaDate, mediaTime } from "./text.js";
 import { cleanName, isSeparatorName } from "./iptv-names.js";
 import { plexFacts } from "./media-facts.js";
 import { plexFileInfo, xtreamFileInfo, badges } from "./file-info.js";
 import { registerStremioRoutes } from './stremio.js';
+import { createItemLabel } from './playback-rules.js';
 import { createYouTubeResolver, youtubeOptions } from "./youtube.js";
 import { registerYouTubeBrowser } from "./youtube-browser.js";
 import { createYouTubeHome, registerYouTubeHome } from "./youtube-home.js";
@@ -17,6 +18,7 @@ import { createGoogleAuth, deviceYouTubeAccount } from "./google-auth.js";
 import { rateLimit } from "express-rate-limit";
 import { randomBytes, createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
+import { isIP } from "node:net";
 import path from "node:path";
 import { XMLParser } from "fast-xml-parser";
 import { createGuideCache, m3uGuideUrls, channelKey } from "./xmltv.js";
@@ -28,8 +30,10 @@ import {
   remoteData,
   requestRemote,
   validateRemoteUrl,
+  networkAddress,
   containedPath,
   mediaTypes,
+  addressClass,
   providerError,
 } from "./media.js";
 
@@ -69,9 +73,6 @@ export function xtreamRatings(x) {
   if (!(score > 0 && score <= 10)) score = Number(x?.rating_5based) * 2;
   return score > 0 && score <= 10 ? { ratings: [{ source: "score", value: score.toFixed(1) }] } : {};
 }
-const privateHosts = (url) => [
-  validateRemoteUrl(url).hostname.replace(/^\[|\]$/g, ""),
-];
 const pageData = (query) => ({
   page: Math.min(10000, Math.max(1, Number.parseInt(query.page, 10) || 1)),
   limit: Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 60)),
@@ -117,20 +118,30 @@ export function paginate(items, query = {}) {
   };
 }
 
+const MAX_INFO_LINE = 1_000_000, MAX_LIST_LINES = 1_000_000;
+function titleComma(line) {
+  let quoted = line.split('"').length % 2 === 0;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '"') quoted = !quoted;
+    else if (line[i] === "," && !quoted) return i;
+  }
+  return -1;
+}
 export function parseM3U(text, baseUrl) {
   const entries = [];
   let info = null;
-  for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
-    const line = raw.trim();
+  for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/, MAX_LIST_LINES)) {
+    const full = raw.trim();
+    const line = full.startsWith("#") ? full.slice(0, MAX_INFO_LINE) : full;
     if (line.startsWith("#EXTINF:")) {
       const attributes = Object.fromEntries(
-        [...line.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+        [...line.matchAll(/(?<![\w-])([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]),
       );
-      const comma = line.match(/,(?=(?:[^"\n]*"[^"\n]*")*[^"\n]*$)/);
+      const comma = titleComma(line);
       info = {
         title: cleanText(
-          comma
-            ? line.slice(comma.index + 1)
+          comma >= 0
+            ? line.slice(comma + 1)
             : attributes["tvg-name"] || "Untitled channel",
         ),
         logo: attributes["tvg-logo"],
@@ -140,7 +151,7 @@ export function parseM3U(text, baseUrl) {
       };
     } else if (line && !line.startsWith("#")) {
       try {
-        const url = validateRemoteUrl(new URL(line, baseUrl)).toString();
+        const url = validateRemoteUrl(webUrl(line, baseUrl)).toString();
         entries.push({
           ...info,
           title: info?.title || `Channel ${entries.length + 1}`,
@@ -160,9 +171,8 @@ const episodeOrder = (a, b) =>
   (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0) ||
   a.id.localeCompare(b.id, undefined, { numeric: true });
 const episodeNumber = (value, fallback) => {
-  const n = Number(value);
-  return value !== undefined &&
-    value !== null &&
+  const n = Number(scalarText(value));
+  return ["string", "number"].includes(typeof value) &&
     value !== "" &&
     Number.isSafeInteger(n) &&
     n >= 0
@@ -170,19 +180,20 @@ const episodeNumber = (value, fallback) => {
     : fallback;
 };
 
+const episodeId = (x) => typeof x?.id === "number" ? String(x.id) : scalarText(x?.id);
 export function parseXtreamEpisodes(data, connectionId) {
   const seriesId = numeric(data.series_id || data.info?.series_id || "0");
   const items = Object.entries(data.episodes || {}).flatMap(
     ([season, episodes]) =>
       array(episodes).flatMap((episode, index) => {
-        if (!episode || !/^\d{1,20}$/.test(String(episode.id))) return [];
+        if (!episode || !/^\d{1,20}$/.test(episodeId(episode))) return [];
         const seasonNumber = episodeNumber(
           episode.season,
           episodeNumber(season, 0),
         );
         const number = episodeNumber(episode.episode_num, index + 1);
         const extension = /^[a-z0-9]{1,8}$/i.test(
-          episode.container_extension || "",
+          scalarText(episode.container_extension),
         )
           ? episode.container_extension
           : "mp4";
@@ -193,12 +204,12 @@ export function parseXtreamEpisodes(data, connectionId) {
             seriesId,
             seasonNumber,
             episodeNumber: number,
-            title: cleanText(episode.title || `Episode ${number}`),
+            title: cleanText(episode.title) || `Episode ${number}`,
             type: "episode",
             source: "IPTV",
             subtitle: named(data.info?.name, "series").title,
             description: cleanText(episode.info?.plot),
-            duration: Number(episode.info?.duration_secs) || undefined,
+            duration: Number(scalarText(episode.info?.duration_secs)) || undefined,
             category: `Season ${seasonNumber}`,
             poster: sharperTmdb(episode.info?.movie_image, "w780") || sharperTmdb(data.info?.cover),
           },
@@ -213,14 +224,16 @@ export function parseXtreamEpisodes(data, connectionId) {
 export function registerProviderRoutes(app, ctx, dependencies = {}) {
   const fetchData = dependencies.remoteData || remoteData;
   const media = ctx.media || createMediaService(ctx);
-  registerStremioRoutes(app, { ...ctx, media }, dependencies);
+  const stremioLabel = registerStremioRoutes(app, { ...ctx, media }, dependencies);
   const resolveYouTube = dependencies.resolveYouTube || createYouTubeResolver();
   const { cached, cacheKey, catalogCached } = createProviderCache(ctx);
   const openRemote = dependencies.requestRemote || requestRemote;
-  const guideHosts = new Map();
+  // The guide cache is shared between accounts, so its key carries the private access a guide was opened with.
+  const guideSources = new Map();
   const guides = dependencies.guides || createGuideCache({
-    open: async (url) => {
-      const response = await openRemote(url, { allowedPrivateHosts: guideHosts.get(url) || [] });
+    open: async (key) => {
+      const { url, hosts } = guideSources.get(key);
+      const response = await openRemote(url, { allowedPrivateHosts: hosts });
       if (response.statusCode < 200 || response.statusCode >= 300) {
         response.resume();
         throw providerError(`The TV guide returned HTTP ${response.statusCode}.`, 502);
@@ -229,21 +242,28 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     },
   });
   async function guideUrls(c) {
-    const provider = c.config.url ? privateHosts(c.config.url) : [];
-    const urls = [];
-    const add = (url, hosts) => { try { const value = validateRemoteUrl(url).toString(); if (!guideHosts.has(value)) guideHosts.set(value, hosts); urls.push(value); } catch {} };
-    if (c.config.guideUrl) add(String(c.config.guideUrl), (() => { try { return privateHosts(String(c.config.guideUrl)); } catch { return []; } })());
+    const keys = [];
+    const add = (value) => {
+      try {
+        const url = validateRemoteUrl(value).toString(), { host, exact } = networkAddress(url);
+        const hosts = (c.privateHosts || []).filter((entry) => entry === host || entry === exact);
+        const key = hosts.length ? `${url}#${hosts[0]}` : url;
+        guideSources.set(key, { url, hosts });
+        keys.push(key);
+      } catch {}
+    };
+    if (c.config.guideUrl) add(String(c.config.guideUrl));
     if (c.type === "xtream" && c.config.url) {
       const u = validateRemoteUrl(c.config.url);
       u.pathname = u.pathname.replace(/\/?(?:player_api\.php)?$/, "/") + "xmltv.php";
       u.search = new URLSearchParams({ username: c.config.username || "", password: c.config.password || "" }).toString();
-      add(u.toString(), provider);
+      add(u.toString());
     }
     if (c.type === "m3u")
       for (const url of await catalogCached(c, "guide-urls", async () => m3uGuideUrls(c.config.content || await fetchData(c.config.url, {
-        text: true, allowedPrivateHosts: provider, maxBytes: 32 * 1024 * 1024,
-      }))).catch(() => [])) add(url, (() => { try { return provider.includes(privateHosts(url)[0]) ? provider : []; } catch { return []; } })());
-    return [...new Set(urls)];
+        text: true, allowedPrivateHosts: c.privateHosts, maxBytes: 32 * 1024 * 1024,
+      }))).catch(() => [])) add(url);
+    return [...new Set(keys)];
   }
   const guideKeeps = new Map();
   async function guideKeep(c) {
@@ -292,7 +312,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
           c.config.url && new URL(c.config.url).origin === u.origin
             ? headers
             : {},
-        allowedPrivateHosts: c.config.url ? privateHosts(c.config.url) : [],
+        allowedPrivateHosts: c.privateHosts,
       });
     } catch {
       return undefined;
@@ -317,7 +337,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       ...params,
     }).toString();
     const result = await fetchData(u, {
-      allowedPrivateHosts: privateHosts(c.config.url),
+      allowedPrivateHosts: c.privateHosts,
     });
     if (result?.user_info && String(result.user_info.auth) !== "1")
       throw providerError("The IPTV provider rejected these credentials.");
@@ -327,7 +347,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     return parseM3U(
       c.config.content || (await fetchData(c.config.url, {
         text: true,
-        allowedPrivateHosts: privateHosts(c.config.url),
+        allowedPrivateHosts: c.privateHosts,
         maxBytes: 32 * 1024 * 1024,
       })),
       c.config.url || 'https://playlist.invalid/',
@@ -348,7 +368,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       type: k,
       poster: k === "live" ? x.stream_icon || x.cover : sharperTmdb(x.stream_icon || x.cover),
       description: cleanText(x.plot),
-      year: String(x.year || x.releaseDate?.slice(0, 4) || name.year || ""),
+      year: String(x.year || scalarText(x.releaseDate).slice(0, 4) || name.year || ""),
       ...(k !== "live" ? { ...xtreamRatings(x), ...tmdbHint(x.tmdb || x.tmdb_id) } : {}),
       ...(k === "live" && String(x.tv_archive) === "1" ? { catchupDays: Math.min(30, Number(x.tv_archive_duration) || 1) } : {}),
       category,
@@ -368,7 +388,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
   };
   const prepareTitles = (entries, from = 0) => setImmediate(() => {
     const end = Math.min(from + 200, entries.length);
-    for (let i = from; i < end; i++) entries[i].title;
+    for (let i = from; i < end; i++) try { entries[i].title; } catch {}
     if (end < entries.length) prepareTitles(entries, end);
   });
   function catalogView(req, c, raw, kind, listed, categoryOf, reader) {
@@ -422,10 +442,22 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     }
     return { items: entries.slice((page - 1) * limit, page * limit).map((entry) => entry.item), hasMore: entries.length > page * limit, total: entries.length };
   }
+  const rowFields = ["series_id", "stream_id", "category_id", "added", "last_modified", "name", "cover", "stream_icon", "plot", "year", "releaseDate",
+    "rating", "rating_5based", "tmdb", "tmdb_id", "tv_archive", "tv_archive_duration", "epg_channel_id"];
+  const isObject = (x) => x !== null && typeof x === "object";
+  const usableRows = new WeakMap();
+  function catalogRows(raw) {
+    if (!isObject(raw)) return [];
+    let rows = usableRows.get(raw);
+    if (!rows) usableRows.set(raw, rows = array(raw).filter(isObject).map((x) => rowFields.some((field) => isObject(x[field]))
+      ? { ...x, ...Object.fromEntries(rowFields.filter((field) => isObject(x[field])).map((field) => [field, undefined])) } : x));
+    return rows;
+  }
+  const categoryRows = (raw) => array(raw).filter((x) => ["string", "number"].includes(typeof x?.category_id));
   async function xtreamCatalog(c, kind, force = false) {
     const action = xtreamActions[kind];
     const selected = c.config.loadedCategories;
-    if (!Array.isArray(selected)) return array(await catalogCached(c, action, () => xtream(c, action), force));
+    if (!Array.isArray(selected)) return catalogRows(await catalogCached(c, action, () => xtream(c, action), force));
     const ids = selected.filter(id => id.startsWith(`${kind}:`));
     const lists = [];
     for (let i = 0; i < ids.length; i += 4)
@@ -433,7 +465,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         catalogCached(c, `${action}:${id}`, () => xtream(c, action, { category_id: id.split(':')[1] }), force))));
     const key = `${cacheKey(c)}:${kind}`, merged = mergedCatalogs.get(key);
     if (merged?.lists.length === lists.length && merged.lists.every((list, i) => list === lists[i])) return merged.items;
-    const items = [...new Map(lists.flatMap(array).filter(x => selected.includes(`${kind}:${x?.category_id ?? ''}`))
+    const items = [...new Map(lists.flatMap(catalogRows).filter(x => selected.includes(`${kind}:${x?.category_id ?? ''}`))
       .map(x => [String(x.series_id ?? x.stream_id), x])).values()];
     mergedCatalogs.delete(key);
     mergedCatalogs.set(key, { lists, items });
@@ -447,7 +479,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     return (await Promise.all(kinds.map(async kind => {
       const raw = await read(`categories:${kind}`, () => xtream(c,
         { movie: 'get_vod_categories', series: 'get_series_categories', live: 'get_live_categories' }[kind]));
-      return array(raw).filter(x => x?.category_id != null).map(x => ({
+      return categoryRows(raw).map(x => ({
         id: `${kind}:${x.category_id}`, name: cleanText(x.category_name), kind,
       }));
     }))).flat();
@@ -473,6 +505,8 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     if (!c.config.token) throw providerError("Sign in to Plex first.");
     return c.config.token;
   }
+  // A member without their own Plex profile uses the owner's token, so the owner's viewing state must stay out of it.
+  const plexBorrowed = (req, c) => !!c.shared && !c.config.profileTokens?.[ctx.getProfileId(req)]?.token;
   ctx.plexArtworkHeaders = (req, c) => plexHeaders(c, plexToken(req, c));
   function plexUrl(c, pathname) {
     if (/^https?:\/\//i.test(pathname)) return new URL(pathname);
@@ -486,7 +520,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     const body = await fetchData(url, {
       text: true,
       headers: plexHeaders(c, token),
-      allowedPrivateHosts: privateHosts(url),
+      allowedPrivateHosts: c.privateHosts,
       ...options,
     });
     if (!body) return {};
@@ -500,7 +534,8 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       }
     }
   }
-  async function plexResources(c, token) {
+  const homeNetwork = (req) => ctx.homeNetwork?.(req.user.id) !== false;
+  async function plexResources(c, token, homeNetwork = true) {
     const data = await plexRequest(
       c,
       "https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1",
@@ -521,12 +556,13 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
           })
           .sort(
             (a, b) =>
-              Number(b.local) - Number(a.local) ||
+              (homeNetwork ? Number(b.local) - Number(a.local) : Number(plexPrivate(a)) - Number(plexPrivate(b))) ||
               Number(a.relay) - Number(b.relay) ||
               Number(b.protocol === "https") - Number(a.protocol === "https"),
           ),
       }));
   }
+  const plexPrivate = (x) => !!x.local || isIP(x.address) > 0 && addressClass(x.address) !== "public" || networkAddress(x.uri).private;
   const publicServers = (servers) =>
     servers.flatMap((s) =>
       s.connections.map((x) => ({
@@ -581,8 +617,8 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       () => xtream(c, "get_series_info", { series_id: numeric(seriesId) }), force,
     );
     const parsed = parseXtreamEpisodes({ ...data, series_id: seriesId }, c.id);
-    const name = named(data?.info?.name, "series"), id = String(data?.info?.tmdb || data?.info?.tmdb_id || "");
-    const tmdb = { id: /^\d{1,10}$/.test(id) ? id : undefined, year: String(data?.info?.releaseDate || data?.info?.release_date || "").slice(0, 4) || name.year };
+    const name = named(data?.info?.name, "series"), id = scalarText(data?.info?.tmdb) || scalarText(data?.info?.tmdb_id);
+    const tmdb = { id: /^\d{1,10}$/.test(id) ? id : undefined, year: (scalarText(data?.info?.releaseDate) || scalarText(data?.info?.release_date)).slice(0, 4) || name.year };
     return parsed.map(
       (item) => ({
         ...item,
@@ -610,8 +646,10 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       contentKind: root ? ({show:"series",movie:"movie",artist:"audio"}[x.type]||"movie") : plexAccess(x).type,
       sectionId: String(root ? x.key : x.librarySectionID || ""),
       artwork: root || ["artist","album","track"].includes(x.type) ? "logo" : "poster",
-      resumeSeconds: Math.max(0, Number(x.viewOffset || 0) / 1000),
-      watched: ["show","season"].includes(x.type) ? Number(x.leafCount)>0 && Number(x.viewedLeafCount)>=Number(x.leafCount) : Number(x.viewCount||0)>0,
+      ...(plexBorrowed(req, c) ? {} : {
+        resumeSeconds: Math.max(0, Number(x.viewOffset || 0) / 1000),
+        watched: ["show","season"].includes(x.type) ? Number(x.leafCount)>0 && Number(x.viewedLeafCount)>=Number(x.leafCount) : Number(x.viewCount||0)>0,
+      }),
       type: root ? "folder" : x.type === "show" ? "series" : folder
         ? "folder"
         : x.type === "track"
@@ -622,13 +660,13 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       poster: art(
         req,
         c,
-        poster ? new URL(poster, c.config.url).toString() : null,
+        poster ? webUrl(poster, c.config.url).toString() : null,
         plexHeaders(c, token),
       ),
       backdrop: art(
         req,
         c,
-        x.art ? new URL(x.art, c.config.url).toString() : null,
+        x.art ? webUrl(x.art, c.config.url).toString() : null,
         plexHeaders(c, token),
       ),
       description: cleanText(x.summary),
@@ -723,10 +761,10 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     );
   }
 
-  registerPlexLibrary(app,{ctx,connection,request:plexRequest,token:plexToken,item:plexItem,route,art});
+  registerPlexLibrary(app,{ctx,connection,request:plexRequest,token:plexToken,borrowed:plexBorrowed,item:plexItem,route,art});
   const directPlayOnly = req => ctx.accountPreferences?.(req)?.plexDirectPlay !== false;
   const shared = { directPlayOnly, fetchData, cached, cacheKey, art, itemBase, permitted, ensure, media, connection, route, saveConfig,
-    privateHosts, pageData, paginate, episodeNumber, ctx, now: dependencies.now || Date.now };
+    pageData, paginate, episodeNumber, ctx, now: dependencies.now || Date.now };
   const typed = {
     channels: createChannelsDvr(app, shared),
     jellyfin: createJellyfin(app, shared),
@@ -735,6 +773,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     freetv: createFreeTv(app, shared),
   };
   const tmdb = dependencies.tmdb || createTmdb({ fetchData, key: () => process.env.TMDB_API_KEY?.trim() || ctx.tmdbKey?.() || "" });
+  ctx.itemLabel = createItemLabel({ stremioLabel, typed, xtreamCatalog, iptvCategories, playlist, named, plexRequest, plexToken, plexItem, decode, driveFile, driveToken, youtubeRequest });
   const indexes = new Map();
   async function libraryIndex(req, c) {
     const key = `${req.user.id}:${cacheKey(c)}`, hit = indexes.get(key);
@@ -753,7 +792,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         if (c.access && !c.access.kinds.includes(k)) continue;
         for (const x of array(await xtreamCatalog(c, k).catch(() => []))) {
           if (!x || (x.stream_id == null && x.series_id == null) || !permitted(req, c, { type: k, category: `${k}:${x.category_id ?? ""}` })) continue;
-          const name = named(x.name, k), year = String(x.year || x.releaseDate?.slice(0, 4) || name.year || "");
+          const name = named(x.name, k), year = String(x.year || scalarText(x.releaseDate).slice(0, 4) || name.year || "");
           const tmdbId = String(x.tmdb || x.tmdb_id || "").trim();
           value.push({ kind: k, title: name.title, year, tmdbId: /^\d{1,10}$/.test(tmdbId) ? tmdbId : undefined,
             make: () => itemBase(c, { id: String(x.series_id || x.stream_id), title: name.title, type: k, poster: art(req, c, sharperTmdb(x.stream_icon || x.cover)),
@@ -827,7 +866,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
   ctx.syncProviderFavorite = async (req, c, item, on) => typed[c.type]?.favorite?.(req, c, item, on);
   registerYouTubeHome(app, { connection, route, art, preferences: (req) => ctx.accountPreferences ? ctx.accountPreferences(req) : {},
     service: createYouTubeHome({ saveConfig, getConnection: (req, id) => ctx.getConnection(req, id), request: dependencies.youtubeRequest, now: dependencies.now }) });
-  registerYouTubeBrowser(app, { connection, request: youtubeRequest, route, art, cached, cacheKey, account: youtubeAccount,
+  const youtubeBrowser = registerYouTubeBrowser(app, { connection, request: youtubeRequest, route, art, cached, cacheKey, account: youtubeAccount,
     preferences: (req) => ctx.accountPreferences ? ctx.accountPreferences(req) : {},
     library: (req) => ctx.libraryState ? ctx.libraryState(req) : { progress: [] },
     stars: (req) => ctx.stars ? ctx.stars(req) : [],
@@ -866,6 +905,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
   }
   const youtubeLimit = rateLimit({ windowMs: 60000, limit: 10, keyGenerator: (req) => req.user.id, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "Too many YouTube requests. Try again in a minute." } });
   app.get("/api/youtube/resolve/:videoId", youtubeLimit, route(async (req, res) => {
+    ctx.assertViewable?.(req, null);
     res.json(await youtubePlayback(req, req.params.videoId));
   }));
 
@@ -910,6 +950,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
 
   app.post('/api/connections/categories/preview', route(async (req, res) => {
     const c = validateConnection(req.body);
+    c.privateHosts = ctx.privateHosts?.(req.user.id, c.config);
     if (!['xtream', 'm3u'].includes(c.type)) throw providerError('Choose an IPTV connection.', 400);
     const config = c.config;
     if (c.type === 'xtream' && ['url', 'username', 'password'].some(key => typeof config[key] !== 'string' || !config[key].trim()))
@@ -970,8 +1011,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
                 }[k],
               ), force,
             ).catch(() => []);
-            return array(raw)
-              .filter((x) => x?.category_id != null)
+            return categoryRows(raw)
               .map((x) => ({
                 id: `${k}:${String(x.category_id)}`,
                 label: cleanText(x.category_name),
@@ -1104,7 +1144,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
               if(entry.name.startsWith('.') || entry.isSymbolicLink())continue;
               if(++scanned>100000)throw providerError('This library is too large to search at once. Search within a folder.',422);
               const name=path.join(relative,entry.name);
-              if(entry.isDirectory()){pending.push(name);continue;}
+              if(entry.isDirectory()){if(ctx.canView?.(req,{type:'folder',title:entry.name})!==false)pending.push(name);continue;}
               const mime=mediaTypes[path.extname(entry.name).toLowerCase()];
               if(!entry.isFile() || !mime || /\.(srt|vtt)$/i.test(entry.name) || !entry.name.toLowerCase().includes(p.q.toLowerCase()))continue;
               const item=itemBase(c,{id:opaque(name),title:entry.name,type:mime.startsWith('audio')?'audio':'video'});
@@ -1217,17 +1257,18 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
             ? { pageToken: String(req.query.pageToken) }
             : {}),
         });
+        const found = array(data.items).map((x) =>
+          itemBase(c, {
+            id: x.id.videoId,
+            title: cleanText(x.snippet.title),
+            type: "video",
+            poster: art(req, c, x.snippet.thumbnails?.high?.url),
+            description: cleanText(x.snippet.description),
+            subtitle: x.snippet.channelTitle,
+          }),
+        );
         return res.json({
-          items: array(data.items).map((x) =>
-            itemBase(c, {
-              id: x.id.videoId,
-              title: cleanText(x.snippet.title),
-              type: "video",
-              poster: art(req, c, x.snippet.thumbnails?.high?.url),
-              description: cleanText(x.snippet.description),
-              subtitle: x.snippet.channelTitle,
-            }),
-          ),
+          items: (await youtubeBrowser.borrowed(req, c)) ? await youtubeBrowser.withDurations(req, c, found) : found,
           hasMore: !!data.nextPageToken,
           nextPageToken: data.nextPageToken,
         });
@@ -1313,7 +1354,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       if (!match) throw providerError('Invalid episode.');
       await ensureXtream(req, c, 'series', match[1]);
       const data = await catalogCached(c, `series:${match[1]}`, () => xtream(c, 'get_series_info', { series_id: match[1] }));
-      const episode = Object.values(data?.episodes || {}).flatMap(array).find(x => String(x?.id) === match[2]);
+      const episode = Object.values(data?.episodes || {}).flatMap(array).find(x => episodeId(x) === match[2]);
       info = xtreamFileInfo(episode?.info, episode?.container_extension);
     }
     res.json({ ...info, badges: badges(info) });
@@ -1322,7 +1363,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
   ctx.syncPlexProgress = async (req, item, seconds, duration, state) => {
     if (!item.connectionId) return;
     const c = connection(req, item.connectionId);
-    if (c.type !== 'plex') return;
+    if (c.type !== 'plex' || plexBorrowed(req, c)) return;
     const id = numeric(item.id), token = plexToken(req,c);
     const data = (await plexRequest(c, `/library/metadata/${id}`, token)).MediaContainer || {};
     const meta = array(data.Metadata || data.Video || data.Track)[0];
@@ -1352,7 +1393,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         const info = await catalogCached(c, "server-info", () => xtream(c, "")).catch(() => ({}));
         const url = xtreamCatchupUrl(c.config, numeric(programme.channelId), programme, info?.server_info?.timezone);
         return res.json(await media.playback(req, c, {
-          resource: { url, allowedPrivateHosts: privateHosts(c.config.url), kind: "video" },
+          resource: { url, allowedPrivateHosts: c.privateHosts, kind: "video" },
           type: "video", streamKind: "continuous-ts", cacheKey: `${c.id}:catchup:${id}`, live: false,
         }));
       }
@@ -1364,7 +1405,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         const url = validateRemoteUrl(m3uCatchupUrl(entry, programme)).toString();
         const type = /\.m3u8(?:\?|$)/i.test(url) ? "hls" : "video";
         return res.json(await media.playback(req, c, {
-          resource: { url, allowedPrivateHosts: c.config.url ? privateHosts(c.config.url) : [] },
+          resource: { url, allowedPrivateHosts: c.privateHosts },
           type, streamKind: /\.ts(?:\?|$)/i.test(url) ? "continuous-ts" : "direct-file", cacheKey: `${c.id}:catchup:${id}`, live: false,
         }));
       }
@@ -1384,7 +1425,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
           });
           const episode = Object.values(data.episodes || {})
             .flatMap(array)
-            .find((x) => String(x.id) === match[2]);
+            .find((x) => episodeId(x) === match[2]);
           if (!episode) throw providerError("Episode not found.", 404);
           category = "series";
           streamId = match[2];
@@ -1406,7 +1447,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         u.search = "";
         const type = extension === "m3u8" ? "hls" : "video";
         return res.json(await media.playback(req, c, {
-          resource: { url: u.toString(), allowedPrivateHosts: privateHosts(c.config.url), kind: type },
+          resource: { url: u.toString(), allowedPrivateHosts: c.privateHosts, kind: type },
           type, streamKind: extension === "ts" ? "continuous-ts" : "direct-file",
           cacheKey: `${c.id}:${kind}:${id}`, live: kind === "live",
         }));
@@ -1417,7 +1458,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         ensure(req,c,{type:"live",category:entry.category || '__ungrouped__'});
         const type = /\.m3u8(?:\?|$)/i.test(entry.url) ? "hls" : "video";
         return res.json(await media.playback(req, c, {
-          resource: { url: entry.url, allowedPrivateHosts: c.config.url ? privateHosts(c.config.url) : [] },
+          resource: { url: entry.url, allowedPrivateHosts: c.privateHosts },
           type, streamKind: /\.ts(?:\?|$)/i.test(entry.url) ? "continuous-ts" : "direct-file",
           cacheKey: `${c.id}:live:${id}`, live: true,
         }));
@@ -1557,7 +1598,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         } else {
           if (!/^\/library\/parts\//.test(part.key))
             throw providerError("Unexpected Plex media path.");
-          url = new URL(part.key, c.config.url).toString();
+          url = webUrl(part.key, c.config.url).toString();
           type = meta.type === "track" ? "audio" : "video";
         }
         const subtitles = array(part.Stream)
@@ -1572,9 +1613,9 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
             label: x.displayTitle || x.language || "Subtitles",
             language: x.languageCode || "en",
             url: media.register(req, c, {
-              url: new URL(x.key, c.config.url).toString(),
+              url: webUrl(x.key, c.config.url).toString(),
               headers,
-              allowedPrivateHosts: privateHosts(c.config.url),
+              allowedPrivateHosts: c.privateHosts,
               kind: "subtitle",
               language: x.languageCode,
             }),
@@ -1584,14 +1625,14 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
             url,
             plexSessionId,
             headers,
-            allowedPrivateHosts: privateHosts(c.config.url),
+            allowedPrivateHosts: c.privateHosts,
             kind: type,
           }),
           type,
           subtitles,
           provider: "plex",
           directPlay,
-          resumeSeconds: Number(meta.viewOffset || 0) / 1000,
+          ...(plexBorrowed(req, c) ? {} : { resumeSeconds: Number(meta.viewOffset || 0) / 1000 }),
           audioTracks, selectedAudioTrackId: audioTrackId || audioTracks.find(x=>x.selected)?.id || audioTracks[0]?.id,
           ...(transcode
             ? {
@@ -1642,15 +1683,11 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         }
       };
       res.json({
-        programs: array(data.epg_listings).map((x) => ({
+        programs: array(data?.epg_listings).filter(isObject).map((x) => ({
           title: decodeText(x.title),
           description: decodeText(x.description),
-          start: x.start_timestamp
-            ? new Date(Number(x.start_timestamp) * 1000).toISOString()
-            : x.start,
-          end: x.stop_timestamp
-            ? new Date(Number(x.stop_timestamp) * 1000).toISOString()
-            : x.end,
+          start: mediaDate(x.start_timestamp) || x.start,
+          end: mediaDate(x.stop_timestamp) || x.end,
         })),
       });
     }),
@@ -1675,14 +1712,14 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     });
     return { id: pin.id, code: pin.code, clientIdentifier, url: `https://app.plex.tv/auth#?${params}` };
   }
-  async function checkPlexPin({ id, code, clientIdentifier }) {
+  async function checkPlexPin({ id, code, clientIdentifier, homeNetwork }) {
     const c = { config: { clientIdentifier } };
     const pin = await plexRequest(
       c,
       `https://plex.tv/api/v2/pins/${numeric(String(id))}?code=${encodeURIComponent(code)}`,
     );
     if (!pin.authToken) return null;
-    return { authToken: pin.authToken, servers: await plexResources(c, pin.authToken) };
+    return { authToken: pin.authToken, servers: await plexResources(c, pin.authToken, homeNetwork) };
   }
   function plexPinConfig({ clientIdentifier, authToken, server, profileId }) {
     const token = server?.accessToken || authToken;
@@ -1727,7 +1764,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         pending.expires < Date.now()
       )
         throw providerError("Plex sign-in expired. Start again.");
-      const approved = await checkPlexPin({ id, code: pending.code, clientIdentifier: pending.clientIdentifier });
+      const approved = await checkPlexPin({ id, code: pending.code, clientIdentifier: pending.clientIdentifier, homeNetwork: homeNetwork(req) });
       if (!approved) return res.json({ pending: true });
       const { servers } = approved;
       const saved = ctx.saveConnection(req, {
@@ -1755,6 +1792,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
             c.config.profileTokens?.[ctx.getProfileId(req)]?.userToken ||
               c.config.userToken ||
               plexToken(req, c),
+            homeNetwork(req),
           ),
         ),
       });
@@ -1769,7 +1807,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         c.config.profileTokens?.[profileId]?.userToken ||
         c.config.userToken ||
         plexToken(req, c);
-      const servers = await plexResources(c, userToken);
+      const servers = await plexResources(c, userToken, homeNetwork(req));
       const server = servers.find((s) => s.clientIdentifier === req.body.id);
       const endpoint = server?.connections.find(
         (x) => !req.body.url || x.uri === req.body.url,
@@ -1950,6 +1988,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       const station = array(data)[0];
       if (!station)
         throw providerError("This radio station is no longer available.", 404);
+      ctx.assertViewable?.(req, { type: "audio", title: cleanText(station.name), category: station.tags });
       const url = validateRemoteUrl(station.url_resolved || station.url);
       const mediaUrl = media.register(req, null, { url: url.toString() });
       if (req.path.startsWith('/api/radio/playback/')) return res.json({ url: mediaUrl, type: 'audio', isLive: true });

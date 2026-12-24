@@ -74,7 +74,7 @@ This repository does not provision DNS, Cloudflare Access, a tunnel, or certific
 
 For a native process:
 
-1. Change `.env` to `PUBLIC_URL=https://media.example.com` and `TRUST_PROXY=1`.
+1. Change `.env` to `PUBLIC_URL=https://media.example.com` and `TRUST_PROXY=1`. With `TRUST_PROXY=0` behind a tunnel or proxy, every visitor seems to come from the same address, so wrong passwords from one person can block password sign-in for everyone. TesPlay prints a warning at start-up when `PUBLIC_URL` uses HTTPS and `TRUST_PROXY` is not set.
 2. Keep `HOST=127.0.0.1` and `PORT=4174`.
 3. In the existing tunnel's published application route, use `http://127.0.0.1:4174` when its connector runs on the same host.
 4. Start/restart the app with `node --env-file=.env server/index.js`.
@@ -94,7 +94,7 @@ docker compose --profile tunnel up -d --build
 docker compose logs app
 ```
 
-`cloudflared` receives its token through the documented `TUNNEL_TOKEN` environment variable. Native installations can instead use `cloudflared tunnel --no-autoupdate run --token-file /absolute/private/path/tunnel-token` with a protected token file; `--token-file` requires cloudflared 2025.4.0 or later. See [official run parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/). The default image tag is `latest`; set `CLOUDFLARED_IMAGE` to a version or digest you have validated when you want reproducible updates.
+`cloudflared` receives its token through the documented `TUNNEL_TOKEN` environment variable. Native installations can instead use `cloudflared tunnel --no-autoupdate run --token-file /absolute/private/path/tunnel-token` with a protected token file; `--token-file` requires cloudflared 2025.4.0 or later. See [official run parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/). The default image is pinned to one version and digest, and so is the Node image the app is built on, so a rebuild gives you the versions this release was tested with. Set `CLOUDFLARED_IMAGE` or `NODE_IMAGE` to a newer version yourself when a security update comes out before the next TesPlay release.
 
 Visit the HTTPS hostname, complete any configured access-gateway login, and then sign in or create the TesPlay owner with the console setup code. Once `PUBLIC_URL` is HTTPS, use the HTTPS URL for authenticated browsing: an ordinary HTTP origin cannot send its secure session cookie. `/api/health` remains available locally for process checks.
 

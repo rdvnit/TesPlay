@@ -3,6 +3,7 @@ import { categoryLoaded } from './iptv-selection.js';
 import { cleanText, httpError, validateMediaItem } from "./security.js";
 import { emptyLiveLayout, validateLiveLayout } from "./live-layout.js";
 import { cleanName } from "./iptv-names.js";
+import { allowed, restricts } from "./parental.js";
 const IPTV = new Set(["xtream", "m3u"]);
 export function cleanStoredNames(item) {
   if (!IPTV.has(item.providerType)) return item;
@@ -44,7 +45,9 @@ export function createLibraryContext(store, { getProfileId, getConnection, valid
     });
   function visibleLibrary(req) {
     const state = store.libraryState(getProfileId(req)), read = store.connectionReader(req.user.id);
-    const visible = (i) => store.visibleItem(req.user.id, i, read);
+    const rules = store.parentalOf(getProfileId(req));
+    // Saved titles carry no rating, so an unknown one stays listed. Playback still checks it.
+    const visible = (i) => store.visibleItem(req.user.id, i, read) && (!restricts(rules) || allowed(i, { ...rules, kids: false }));
     const normalize = (i) => {
       const c = i.connectionId
         ? read(i.connectionId)
@@ -91,7 +94,7 @@ export function createLibraryContext(store, { getProfileId, getConnection, valid
 
 export function registerLibraryRoutes(
   app,
-  { store, ctx, getProfileId, visibleLibrary, ownedItem },
+  { store, ctx, getProfileId, visibleLibrary, ownedItem, viewableItem = ownedItem },
 ) {
   app.get("/api/library/state", (req, res) => res.json(visibleLibrary(req)));
   const RESTART_MS = 2 * 60_000, ABANDONED_MS = 30 * 60_000, REPORT_MS = 10_000, REPORT_GAP_MS = 30_000;
@@ -122,7 +125,8 @@ export function registerLibraryRoutes(
     verifyProfile(req);
     const item = ownedItem(req);
     if (item.providerType === "remote-media") throw httpError(400, "Temporary videos stay in your phone remote until it disconnects.");
-    const favorites = store.toggleFavorite(getProfileId(req), item);
+    const saved = store.libraryState(getProfileId(req)).favorites.some((f) => f.connectionId === item.connectionId && f.type === item.type && f.id === item.id);
+    const favorites = store.toggleFavorite(getProfileId(req), saved ? item : await viewableItem(req));
     const c = item.connectionId && ctx.syncProviderFavorite ? ctx.getConnection(req, item.connectionId) : null;
     const server = { jellyfin: "Jellyfin", emby: "Emby", silo: "Silo" }[c?.type];
     if (server) {
@@ -141,7 +145,7 @@ export function registerLibraryRoutes(
         409,
         "The active profile changed. Reopen the title to continue.",
       );
-    const item = ownedItem(req);
+    const item = await viewableItem(req);
     const { seconds, duration } = req.body;
     if (
       !Number.isFinite(seconds) ||
@@ -224,10 +228,10 @@ export function registerLibraryRoutes(
     verifyProfile(req);
     res.json({ liveLayout: store.setProfileSetting(getProfileId(req), "liveLayout", validateLiveLayout(req.body?.liveLayout)) });
   });
-  app.post("/api/library/queue", (req, res) => {
+  app.post("/api/library/queue", async (req, res) => {
     verifyProfile(req);
     const action = req.body?.action;
-    const item = action === "clear" ? null : ownedItem(req);
+    const item = action === "clear" ? null : action === "add" ? await viewableItem(req) : ownedItem(req);
     if (item?.providerType === "remote-media") throw httpError(400, "Temporary videos cannot be saved to a playlist. Play them from your phone remote.");
     if (item && ["series", "folder"].includes(item.type))
       throw httpError(400, "Choose a playable title for your queue.");

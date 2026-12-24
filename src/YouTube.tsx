@@ -20,6 +20,7 @@ type ChannelRow = { id: string; title: string; items: MediaItem[] };
 type Result = { items?: MediaItem[]; channels?: Collection[]; playlists?: Collection[]; channelRows?: ChannelRow[]; starredChannels?: { id: string; thumbnail?: string }[]; nextPageToken?: string | null; nextOffset?: number | null; partial?: boolean; total?: number; totalChannels?: number };
 type Latest = { items: MediaItem[]; channelAvatars?: Record<string, string> };
 const panes: { id: Pane; label: string }[] = [{ id: 'home', label: 'Home' }, { id: 'subscriptions', label: 'Subscriptions' }, { id: 'playlists', label: 'Playlists' }, { id: 'history', label: 'Watched' }];
+const personalPanes: Pane[] = ['subscriptions', 'playlists'];
 const tints = [['#f6d3c4', '#5a2312'], ['#cfe3f7', '#173a5c'], ['#d6efd8', '#1e4a24'], ['#e6daf6', '#3d2266'], ['#f6e6bd', '#5a4410'], ['#cdeeee', '#164b4b'], ['#f5d0de', '#5c1a33'], ['#dcdfe6', '#2b313d']];
 const tint = (text: string) => tints[[...text].reduce((sum, c) => sum + c.charCodeAt(0), 0) % tints.length];
 const initials = (text: string) => text.split(/\s+/).filter(Boolean).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
@@ -45,8 +46,10 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
   const accounts = connections.filter(c => c.type === 'youtube');
   const [accountId, setAccountId] = useState(initialConnectionId || accounts[0]?.id || '');
   const c = accounts.find(a => a.id === accountId) || accounts[0];
-  const [pane, setPane] = useState<Pane>(initialChannel ? 'subscriptions' : 'home');
+  const shared = !!c?.shared;
+  const [chosenPane, setPane] = useState<Pane>(initialChannel ? 'subscriptions' : 'home');
   const [selection, setSelection] = useState<(Collection & { kind: 'channel' | 'playlist' }) | null>(initialChannel ? { ...initialChannel, kind: 'channel' } : null);
+  const pane = shared && !selection && personalPanes.includes(chosenPane) ? 'home' : chosenPane;
   const [draft, setDraft] = useState(''), [query, setQuery] = useState(''), [cursor, setCursor] = useState<{ token?: string; offset?: number } | null>(null), [next, setNext] = useState<typeof cursor>(null);
   const [items, setItems] = useState<MediaItem[]>([]), [collections, setCollections] = useState<Collection[]>([]), [channelRows, setChannelRows] = useState<ChannelRow[]>([]);
   const [starAvatars, setStarAvatars] = useState<Map<string, string>>(() => new Map());
@@ -55,8 +58,8 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [partial, setPartial] = useState(false), [total, setTotal] = useState<number | null>(null), [refresh, setRefresh] = useState(0);
   const [reconnect, setReconnect] = useState(false);
   const lastRefresh = useRef(refresh), lastHomeRefresh = useRef(refresh);
-  const personal = c?.authMode === 'oauth' && c.oauthAuthorized;
-  const needsGoogle = !selection && ['home', 'subscriptions', 'playlists'].includes(pane) && !personal;
+  const personal = !shared && c?.authMode === 'oauth' && c.oauthAuthorized;
+  const needsGoogle = !selection && ['home', 'subscriptions', 'playlists'].includes(pane) && !personal && !shared;
   const rawHistory = rawLibrary.progress.filter(p => accounts.some(a => a.id === p.item.connectionId));
   const history = library.progress.filter(p => accounts.some(a => a.id === p.item.connectionId));
   const queue = library.queue || [], queued = new Set(queue.map(itemKey));
@@ -69,7 +72,7 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
   useEffect(() => {
     const controller = new AbortController(), cache = screenWriter(), force = refresh !== lastRefresh.current; lastRefresh.current = refresh;
     if (!cursor) { setItems([]); setCollections([]); setChannelRows([]); setTotal(null); } setError(''); setReconnect(false); setPartial(false); setNext(null);
-    if (!c || pane === 'history' && !selection || needsGoogle || (pane === 'search' && !query && !selection)) { setBusy(false); return () => controller.abort(); }
+    if (!c || pane === 'history' && !selection || pane === 'home' && shared && !selection || needsGoogle || (pane === 'search' && !query && !selection)) { setBusy(false); return () => controller.abort(); }
     const params = new URLSearchParams(); if (cursor?.token) params.set('pageToken', cursor.token); if (cursor?.offset !== undefined) params.set('offset', String(cursor.offset)); if (pane === 'search') params.set('q', query);
     const path = selection ? `${selection.kind}/${encodeURIComponent(selection.id)}/videos` : { home: 'feed', subscriptions: 'subscriptions', playlists: 'playlists', search: 'search', history: '' }[pane];
     const key = screenKey(`${path}?${params}`, c, pane === 'home' ? starredKey : ''), known = cursor || force ? undefined : recall<Result>(key);
@@ -88,7 +91,7 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
       if (kept !== known) show(kept);
     }).catch(e => { if (!controller.signal.aborted) { if (cache.refused(key, e)) show({}); setError(errorMessage(e)); setReconnect(e instanceof ApiError && e.status === 409 && c.authMode === 'oauth'); } }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [c?.id, c?.authMode, c?.oauthAuthorized, pane, selection?.id, selection?.kind, query, cursor, refresh, needsGoogle, starredKey]);
+  }, [c?.id, c?.authMode, c?.oauthAuthorized, pane, selection?.id, selection?.kind, query, cursor, refresh, needsGoogle, shared, starredKey]);
   useEffect(() => {
     if (!c || !personal || pane !== 'home' || selection) return;
     const controller = new AbortController(), cache = screenWriter(), force = refresh !== lastHomeRefresh.current; lastHomeRefresh.current = refresh;
@@ -106,7 +109,7 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
   const search = (e: FormEvent) => { e.preventDefault(); const id = youtubeId(draft); if (id && c) { onOpen({ id, title: 'YouTube video', type: 'video', source: 'YouTube', providerType: 'youtube', connectionId: c.id }); return; } if (!draft.trim()) return; setSelection(null); setCursor(null); setQuery(draft.trim()); setPane('search'); };
   const unfiltered = pane === 'history' && !selection ? rawHistory.map(p => p.item) : items;
   const visible = filterYouTubeItems(unfiltered, hideYouTubeShorts, connections, rawLibrary.progress), visibleRows = filterYouTubeShelves(channelRows, hideYouTubeShorts, connections, rawLibrary.progress);
-  const newest = filterYouTubeItems(latest, hideYouTubeShorts, connections, rawLibrary.progress);
+  const newest = !personal ? [] : filterYouTubeItems(latest, hideYouTubeShorts, connections, rawLibrary.progress);
   const ordered = [...collections].sort((a, b) => pane === 'subscriptions' ? Number(starred(b.id)) - Number(starred(a.id)) : 0);
   const video = (item: MediaItem) => <LibraryTile key={itemKey(item)} item={item} actions={actions} src={item.poster} heading={item.title} onClick={() => onOpen(item)} label={`Play ${item.title}`}
     caption={[item.subtitle || item.categoryLabel, ago(item.publishedAt)].filter(Boolean).join(' · ')} progress={progress.get(itemKey(item)) || undefined}
@@ -146,13 +149,13 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
     <div className={`tp-page yt-rows${hero ? ' under-hero' : ''}`}>
       {!hero && <div className="lib-pagehead"><h1>YouTube</h1></div>}
       <div className="yt-bar">
-        <div className="tp-seg yt-tabs" role="group" aria-label="YouTube sections">{panes.map(p => <button type="button" key={p.id} aria-pressed={pane === p.id} onClick={() => changePane(p.id)}>{p.label}</button>)}</div>
+        <div className="tp-seg yt-tabs" role="group" aria-label="YouTube sections">{panes.filter(p => !shared || !personalPanes.includes(p.id)).map(p => <button type="button" key={p.id} aria-pressed={pane === p.id} onClick={() => changePane(p.id)}>{p.label}</button>)}</div>
         <form className="yt-search glass" role="search" onSubmit={search}>
           <Search aria-hidden="true" />
           <input type="search" aria-label="Search YouTube or paste a video link" placeholder="Search YouTube or paste a link" value={draft} onChange={e => setDraft(e.target.value)} enterKeyHint="search" />
         </form>
         {accounts.length > 1 && <select className="tp-input yt-account" aria-label="YouTube account" value={c?.id || ''} onChange={e => { setAccountId(e.target.value); setSelection(null); setCursor(null); }}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-        {!personal && <Button small onClick={onConnect}>Connect Google</Button>}
+        {!personal && !shared && <Button small onClick={onConnect}>Connect Google</Button>}
         {pane === 'home' && (personal || c?.youtubeHome) && !selection && <RefreshButton label="Refresh YouTube feed" disabled={busy} onRefresh={() => { setCursor(null); setRefresh(n => n + 1); }} />}
       </div>
 
@@ -164,12 +167,13 @@ export default function YouTubeHub({ connections, library: rawLibrary, hideYouTu
       {!c && pane !== 'history' ? <div className="lib-empty"><h2>YouTube is not connected</h2><p>Add a YouTube connection to watch here.</p><Button variant="primary" onClick={onConnect}>Connections</Button></div> : <>
         {needsGoogle && <div className="lib-empty"><h2>Connect Google for your channels</h2><p>Your Google connection gives TesPlay access to your subscriptions and playlists. Search and pasted links work without it.</p><Button variant="primary" onClick={onConnect}><Users aria-hidden="true" />Connections</Button></div>}
         {pane === 'home' && !selection && <>
+          {shared && <div className="tp-note"><div><b>Shared with you</b><p>Search, open channels and play videos here. Subscriptions, playlists and suggestions stay with the owner.</p></div></div>}
           {c && !c.shared && <YouTubeHome key={c.id} connection={c} refresh={refresh} filter={items => filterYouTubeItems(items, hideYouTubeShorts, connections, rawLibrary.progress)}>{video}</YouTubeHome>}
           {newest.length > 1 && <Row id="yt-new" title="New from Your Subscriptions" grid="rail">{newest.slice(1, 13).map(video)}</Row>}
-          {stars.length > 0 && <section className="tp-row" aria-labelledby="yt-starred"><div className="tp-rowhead"><h2 id="yt-starred">Starred Channels</h2><RowLink label="Edit" onClick={() => changePane('subscriptions')} /></div>
+          {stars.length > 0 && <section className="tp-row" aria-labelledby="yt-starred"><div className="tp-rowhead"><h2 id="yt-starred">Starred Channels</h2>{!shared && <RowLink label="Edit" onClick={() => changePane('subscriptions')} />}</div>
             <div className="yt-stars">{stars.map(s => <button type="button" className="yt-star" key={s.id} onClick={() => choose({ id: s.id, title: s.title }, 'channel')}><Avatar title={s.title} src={starAvatars.get(s.id)} size="l" /><span className="n">{s.title}</span></button>)}</div></section>}
           {queue.length > 0 && watchPlaylist}
-          {homePlaylists.length > 0 && <Row id="yt-pl" title="Playlists" link={<RowLink label="See all" onClick={() => changePane('playlists')} />}>{homePlaylists.slice(0, 6).map(p => collection(p, 'playlist'))}</Row>}
+          {personal && homePlaylists.length > 0 && <Row id="yt-pl" title="Playlists" link={<RowLink label="See all" onClick={() => changePane('playlists')} />}>{homePlaylists.slice(0, 6).map(p => collection(p, 'playlist'))}</Row>}
           {visibleRows.map(row => <Row key={row.id} id={`yt-row-${row.id}`} title={row.title} grid="rail" link={<RowLink label="See all" onClick={() => choose(row, 'channel')} />}>{row.items.map(video)}</Row>)}
           {personal && !busy && !error && !stars.length && !visibleRows.length && <div className="lib-empty"><h2>No starred channels yet</h2><p>{hideYouTubeShorts && channelRows.length ? 'Short videos are hidden. Change this in Settings.' : 'Star subscriptions to see their latest videos here and on Home.'}</p><Button variant="primary" onClick={() => changePane('subscriptions')}><Star aria-hidden="true" />Star your channels</Button></div>}
         </>}

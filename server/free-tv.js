@@ -25,6 +25,7 @@ export function createFreeTv(app, { art, itemBase, ensure, media, paginate, ctx 
   };
   return {
     async test() {},
+    async label(_req, _c, id) { const x = channel(id); return { type: 'live', title: x.name, category: x.region }; },
     async catalog(req, c, query) {
       ensure(req, c, { type: 'live' });
       const items = freeTvChannels.map(x => itemBase(c, { id: x.id, title: x.name, type: 'live', category: x.region, artwork: 'logo', source: 'Free TV' }));

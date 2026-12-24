@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { validateConnection } from '../server/connection-routes.js';
 import { appFixture } from './helpers/app-fixture.js';
 
-const HOST = 'http://192.0.2.40:8096';
+const HOST = 'http://10.20.30.40:8096';
 const USER = '46'.repeat(16), TOKEN = 'silo-secret-access-token', SESSION = '7b27d233-28c7-5847-83ac-e53b6bd62943';
 const FILM = '02c44413-6b3a-6f4e-8bfc-f21e44431c2f', SOURCE = '03' + '0'.repeat(29) + '1';
 const film = { Id: FILM, Name: 'Synthetic Silo Film', Type: 'Movie', ProductionYear: 2020, UserData: { PlaybackPositionTicks: 0 } };

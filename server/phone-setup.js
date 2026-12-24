@@ -248,8 +248,8 @@ export function registerPhoneSetupRoutes(app, { store, ctx, publicUrl, requireAu
     try {
       const url = req.body?.url;
       if (typeof url !== "string" || url.length > 2048) throw httpError(400, "Enter the address.");
-      const started = await helper.start(url.trim());
-      entry.jellyfin = { url: started.url, device: started.device, secret: started.secret, nextCheckAt: 0 };
+      const started = await helper.start(url.trim(), entry.userId);
+      entry.jellyfin = { url: started.url, privateHosts: started.privateHosts, device: started.device, secret: started.secret, nextCheckAt: 0 };
       res.json({ code: started.code, expiresAt: entry.expiresAt });
     } catch (error) {
       if (error.status === 400) codes.fail(req.body?.code);

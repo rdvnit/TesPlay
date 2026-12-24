@@ -181,7 +181,7 @@ test("Plex sign-in finishes on the phone with forwardUrl, server choice and the 
 
 test("Jellyfin from the phone: form fields match the provider, Quick Connect saves a token-only connection; Channels DVR too", async (t) => {
   let approved = false;
-  const HOST = "http://192.0.2.20:8096", USER = "e".repeat(32);
+  const HOST = "http://10.20.30.20:8096", USER = "e".repeat(32);
   const remoteData = async (input, options = {}) => {
     const u = new URL(input);
     assert.equal(u.origin, HOST);
@@ -230,8 +230,8 @@ test("Jellyfin from the phone: form fields match the provider, Quick Connect sav
   assert.equal((await phone("/api/connect/jellyfin/quickconnect/check", { code: second })).status, 410, "single use");
 
   const third = (await owner("/api/setup-codes", {})).data.code;
-  assert.equal((await phone("/api/connect/submit", { code: third, type: "channels", config: { url: "http://192.0.2.30:8089", maxQuality: "8k" } })).status, 400);
-  const dvr = await phone("/api/connect/submit", { code: third, type: "channels", config: { url: "http://192.0.2.30:8089", maxQuality: "4000-720" } });
+  assert.equal((await phone("/api/connect/submit", { code: third, type: "channels", config: { url: "http://10.20.30.30:8089", maxQuality: "8k" } })).status, 400);
+  const dvr = await phone("/api/connect/submit", { code: third, type: "channels", config: { url: "http://10.20.30.30:8089", maxQuality: "4000-720" } });
   assert.equal(dvr.status, 201);
-  assert.deepEqual(instance.store.listConnections(ownerId, true).find((c) => c.id === dvr.data.connection.id).config, { url: "http://192.0.2.30:8089", maxQuality: "4000-720" });
+  assert.deepEqual(instance.store.listConnections(ownerId, true).find((c) => c.id === dvr.data.connection.id).config, { url: "http://10.20.30.30:8089", maxQuality: "4000-720" });
 });

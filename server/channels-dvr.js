@@ -21,10 +21,10 @@ export function validateChannelsConfig(config = {}) {
 }
 
 export function createChannelsDvr(app, { fetchData, cached, cacheKey, art, itemBase, permitted, ensure, media, connection, route,
-  privateHosts, pageData, paginate, episodeNumber, now = Date.now }) {
+  pageData, paginate, episodeNumber, now = Date.now }) {
   async function channelsRequest(c, pathname, options = {}) {
     const url = new URL(pathname, validateRemoteUrl(c.config.url));
-    return fetchData(url, { ...options, allowedPrivateHosts: privateHosts(c.config.url) });
+    return fetchData(url, { ...options, allowedPrivateHosts: c.privateHosts });
   }
   const channelsNumber = /^\d{1,5}(\.\d{1,3})?$/;
   const channelsFileId = /^\d{1,10}$/;
@@ -275,6 +275,15 @@ export function createChannelsDvr(app, { fetchData, cached, cacheKey, art, itemB
   }));
 
   return {
+    async label(req, c, id) {
+      const recording = /^(file|movie):(\d{1,10})$/.exec(id);
+      if (recording) {
+        const movie = recording[1] === 'movie', file = await channelsFile(c, recording[2], movie);
+        return { ...channelsRecording(req, c, file, movie), ...(movie ? {} : { subtitle: cleanText(file.title) }) };
+      }
+      if (id.startsWith('channels:')) return { type: 'folder' };
+      return (await channelsCatalog(req, c, id.startsWith('show:') ? 'channels:shows' : 'channels:live')).find(x => x.id === id);
+    },
     async test(req, c) {
       const refused = () => providerError("Channels DVR refused this address. Use the server's local network address, for example http://192.168.1.20:8089.", 400);
       let status;
@@ -325,7 +334,7 @@ export function createChannelsDvr(app, { fetchData, cached, cacheKey, art, itemB
       return {
         url:media.register(req, c, {
           kind:'hls', url:masterUrl.toString(),
-          channelsSessionPath:sessionPath, allowedPrivateHosts:privateHosts(c.config.url),
+          channelsSessionPath:sessionPath, allowedPrivateHosts:c.privateHosts,
           ...(quality ? {channelsQuality:quality, channelsBoundary:sessionPath} : {}),
         }),
         type:'hls', provider:'channels', isLive:!!live, streamKind:'direct-file',

@@ -10,7 +10,7 @@ import {registerConnectionRoutes, validateConnection} from '../server/connection
 import {allows, assertAllowed} from '../server/access.js';
 import {createApp} from '../server/index.js';
 
-const NOW = 1800001000, ALIGNED = 1800000000, HOST = 'http://192.0.2.10:8089';
+const NOW = 1800001000, ALIGNED = 1800000000, HOST = 'http://10.20.30.10:8089';
 
 const airing = (channel, time, duration, extra = {}) => ({
   Channel: channel, Time: time, Duration: duration, Title: `Show ${channel}-${time}`, ProgramID: `PRIVATE-${channel}`,
@@ -18,7 +18,7 @@ const airing = (channel, time, duration, extra = {}) => ({
 });
 const row = (number, airings, extra = {}) => ({
   Channel: {ChannelID: `id-${number}`, Number: number, Name: `Chan ${number}`, CallSign: `CS${number}`, DeviceID: 'dev', Hidden: false,
-    Image: `http://192.0.2.10:8089/img/${number}.png`, Station: 'station-private', ...extra}, Airings: airings,
+    Image: `http://10.20.30.10:8089/img/${number}.png`, Station: 'station-private', ...extra}, Airings: airings,
 });
 const channelMeta = [
   {number: '215', name: 'Cable', hd: false, source_name: 'Cable'},
@@ -27,8 +27,8 @@ const channelMeta = [
   {number: '7', name: 'Hidden by meta', hidden: true, source_name: 'Antenna'},
 ];
 const baseGuide = () => [
-  row('215', [airing('215', ALIGNED + 7200, 3600), airing('215', ALIGNED - 3600, 1800), airing('215', ALIGNED + 900, 3600, {Tags: ['New', 'Live'], SeasonNumber: 2, EpisodeNumber: 4, SeriesID: 'S1', Image: 'http://192.0.2.10:8089/a.png', Summary: 'x'.repeat(900)})]),
-  row('9.1', [airing('9.1', ALIGNED, 1800, {Image: 'http://192.0.2.10:8089/b.png'}), airing('9.1', ALIGNED + 1800, 1800, {Image: 'http://192.0.2.10:8089/c.png'}),
+  row('215', [airing('215', ALIGNED + 7200, 3600), airing('215', ALIGNED - 3600, 1800), airing('215', ALIGNED + 900, 3600, {Tags: ['New', 'Live'], SeasonNumber: 2, EpisodeNumber: 4, SeriesID: 'S1', Image: 'http://10.20.30.10:8089/a.png', Summary: 'x'.repeat(900)})]),
+  row('9.1', [airing('9.1', ALIGNED, 1800, {Image: 'http://10.20.30.10:8089/b.png'}), airing('9.1', ALIGNED + 1800, 1800, {Image: 'http://10.20.30.10:8089/c.png'}),
     airing('9.1', ALIGNED + 3 * 3600, 1800)]),
   row('36.1', [airing('36.1', ALIGNED, 7200)]),
   row('7', [airing('7', ALIGNED, 3600)]),
@@ -43,7 +43,7 @@ async function listen(t, app) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 async function fixture(t, {guide = baseGuide(), now = [], access, extra = {}} = {}) {
-  const calls = [], c = {id: 'c1', name: 'Synthetic DVR', type: 'channels', config: {url: HOST}, access};
+  const calls = [], c = {id: 'c1', name: 'Synthetic DVR', type: 'channels', config: {url: HOST}, privateHosts: ['10.20.30.10'], access};
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => {req.user = {id: req.headers['x-viewer'] || 'owner'}; req.session = {id: 's'}; next();});
   const ctx = {
@@ -58,7 +58,7 @@ async function fixture(t, {guide = baseGuide(), now = [], access, extra = {}} = 
   const data = {'/api/v1/channels': channelMeta, '/devices/ANY/guide/now': now, ...extra};
   registerProviderRoutes(app, ctx, {now: () => NOW * 1000, remoteData: async (input, options = {}) => {
     const u = new URL(input); calls.push({path: u.pathname + u.search, method: options.method || 'GET'});
-    assert.equal(u.origin, HOST); assert.deepEqual(options.allowedPrivateHosts, ['192.0.2.10']);
+    assert.equal(u.origin, HOST); assert.deepEqual(options.allowedPrivateHosts, ['10.20.30.10']);
     if (u.pathname === '/devices/ANY/guide') return structuredClone(guide);
     if (data[u.pathname] instanceof Error) throw data[u.pathname];
     if (u.pathname in data) return structuredClone(data[u.pathname]);
@@ -113,7 +113,7 @@ test('artwork is registered only for logos and airings that are on now', async t
 });
 
 test('art budget caps descriptors per response', async t => {
-  const many = Array.from({length: 450}, (_, i) => row(String(1000 + i), [airing(String(1000 + i), ALIGNED, 3600, {Image: 'http://192.0.2.10:8089/z.png'})]));
+  const many = Array.from({length: 450}, (_, i) => row(String(1000 + i), [airing(String(1000 + i), ALIGNED, 3600, {Image: 'http://10.20.30.10:8089/z.png'})]));
   const f = await fixture(t, {guide: many});
   const g = await f.get('guide');
   const images = g.channels.flatMap(x => [x.logo, ...x.airings.map(a => a.image)]).filter(Boolean);
@@ -121,7 +121,7 @@ test('art budget caps descriptors per response', async t => {
 });
 
 test('now returns at most one airing per channel, with next only from a cached guide window', async t => {
-  const nowRows = [row('9.1', [airing('9.1', ALIGNED, 1800, {Image: 'http://192.0.2.10:8089/b.png'})]), row('215', []), row('36.1', [airing('36.1', ALIGNED, 7200)])];
+  const nowRows = [row('9.1', [airing('9.1', ALIGNED, 1800, {Image: 'http://10.20.30.10:8089/b.png'})]), row('215', []), row('36.1', [airing('36.1', ALIGNED, 7200)])];
   const f = await fixture(t, {now: nowRows});
   const bare = await f.get('now');
   assert.deepEqual(bare.channels.map(x => x.id), ['live:9.1', 'live:36.1', 'live:215']);
@@ -159,7 +159,7 @@ test('airing defaults missing and malformed times to the frozen current second',
 });
 
 test('airing looks up one airing with long summary and artwork; bad channels are 400 and misses are 404', async t => {
-  const f = await fixture(t, {guide: [row('9.1', [airing('9.1', ALIGNED, 1800, {Summary: 'short', FullSummary: 'F'.repeat(2000), Image: 'http://192.0.2.10:8089/b.png'})])]});
+  const f = await fixture(t, {guide: [row('9.1', [airing('9.1', ALIGNED, 1800, {Summary: 'short', FullSummary: 'F'.repeat(2000), Image: 'http://10.20.30.10:8089/b.png'})])]});
   const r = await f.get(`airing?channel=9.1&time=${ALIGNED + 60}`);
   assert.equal(r.channel.id, 'live:9.1'); assert.equal(r.airing.start, ALIGNED); assert.equal(r.airing.summary.length, 1500);
   assert.match(r.airing.image, /^\/api\/media\//);

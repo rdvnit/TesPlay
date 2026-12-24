@@ -3,8 +3,10 @@ const rows = value => value == null ? [] : Array.isArray(value) ? value : [value
 const entries = container => [...rows(container.Metadata), ...rows(container.Video), ...rows(container.Directory), ...rows(container.Track)];
 const identifier = value => { if (!/^\d{1,20}$/.test(String(value))) throw providerError('Choose a Plex library.'); return String(value); };
 const kind = value => ['show','season','episode'].includes(value) ? 'series' : ['artist','album','track'].includes(value) ? 'audio' : 'movie';
+const personalPath = path => /on.?deck|continue|in.?progress|viewed|viewCount|viewOffset|watched|userRating|lastRated|recentlyPlayed/i.test(String(path));
+const sharedHub = hub => !personalPath(hub.key) && (!hub.hubIdentifier || /recent(?:ly)?\.?(?:added|released|aired)|collection|top.?rated/i.test(hub.hubIdentifier));
 
-export function registerPlexLibrary(app, { ctx, connection, request, token, item, route, art }) {
+export function registerPlexLibrary(app, { ctx, connection, request, token, borrowed, item, route, art }) {
   const sections = async (req,c) => {
     const container=(await request(c,'/library/sections',token(req,c))).MediaContainer || {};
     return rows(container.Directory).map(s=>({id:String(s.key),title:String(s.title),kind:kind(s.type),folderId:Buffer.from(`/library/sections/${s.key}/all`).toString('base64url')}))
@@ -43,7 +45,9 @@ export function registerPlexLibrary(app, { ctx, connection, request, token, item
     res.json({logo:item(req,c,{...x,type:'logo',art:logo},t).backdrop||null});
   }));
   app.get(root+'/continuity',route(async(req,res)=>{
-    const c=connection(req,req.params.connectionId,'plex'), t=token(req,c), libraries=await sections(req,c);
+    const c=connection(req,req.params.connectionId,'plex');
+    if(borrowed(req,c)) return res.json({progress:[],watchlist:[],notes:[]});
+    const t=token(req,c), libraries=await sections(req,c);
     const progress=new Map(), saved=new Map(), notes=[];
     const kinds=[...new Set(libraries.filter(s=>['movie','series'].includes(s.kind)).map(s=>s.kind))];
     const lists=Promise.allSettled(kinds.map(kind=>watchlist(req,c,libraries.find(s=>s.kind===kind))));
@@ -71,20 +75,20 @@ export function registerPlexLibrary(app, { ctx, connection, request, token, item
     const s=(await sections(req,c)).find(s=>s.id===id);
     if(!s) throw providerError('This Plex library is not available to your account.',403);
     assert(req,c,s);
-    const t=token(req,c), withWatchlist=['movie','series'].includes(s.kind);
+    const t=token(req,c), guest=borrowed(req,c), withWatchlist=!guest&&['movie','series'].includes(s.kind);
     const [found,everything,saved]=await Promise.all([
       request(c,`/hubs/sections/${id}?count=12&includeCollections=1`,t),
       request(c,`/library/sections/${id}/all?X-Plex-Container-Size=12`,t),
       withWatchlist&&watchlist(req,c,s).catch(()=>null),
     ]);
     const container=found.MediaContainer||{}, all=everything.MediaContainer||{};
-    const hubs=rows(container.Hub).filter(h=>h.key).map(h=>({
+    const hubs=rows(container.Hub).filter(h=>h.key&&(!guest||sharedHub(h))).map(h=>({
       id:seal(c,s,h.key),title:String(h.title||'Collection'),
       items:permittedEntries(req,c,s,h).slice(0,12).map(x=>item(req,c,{...x,librarySectionID:x.librarySectionID||s.id},t)),
     }));
     hubs.push({id:seal(c,s,`/library/sections/${id}/all`),title:`All ${s.title}`,items:permittedEntries(req,c,s,all).slice(0,12).map(x=>item(req,c,{...x,librarySectionID:x.librarySectionID||s.id},t))});
     const notes=[];
-    if(saved?.items.length) hubs.unshift({id:ctx.sealMedia({purpose:'plex-watchlist',connectionId:c.id,sectionId:s.id,kind:s.kind}),title:'Watchlist',items:saved.items.slice(0,12)});
+    if(saved&&saved.items.length) hubs.unshift({id:ctx.sealMedia({purpose:'plex-watchlist',connectionId:c.id,sectionId:s.id,kind:s.kind}),title:'Watchlist',items:saved.items.slice(0,12)});
     if(withWatchlist&&!saved) notes.push('Plex Watchlist could not load. Your server libraries are available below.');
     res.json({section:s,hubs,notes});
   }));
@@ -93,6 +97,7 @@ export function registerPlexLibrary(app, { ctx, connection, request, token, item
     let value;try{value=ctx.openMedia(String(req.query.listId||''));}catch{throw providerError('This Plex list is unavailable. Reopen the library.',404);}
     if(!['plex-list','plex-watchlist'].includes(value.purpose)||value.connectionId!==c.id) throw providerError('Choose a list from this Plex server.',404);
     assert(req,c,{id:value.sectionId,kind:value.kind});
+    if(borrowed(req,c)&&(value.purpose==='plex-watchlist'||personalPath(value.path))) throw providerError('This Plex list belongs to the owner of this server.',403);
     if(value.purpose==='plex-watchlist') return res.json(await watchlist(req,c,{id:value.sectionId,kind:value.kind},Math.max(1,Math.min(10000,parseInt(req.query.page,10)||1))));
     const u=new URL(value.path,c.config.url);
     if(u.origin!==new URL(c.config.url).origin || !/^\/(?:library\/(?:sections|collections|metadata)|hubs)\//.test(u.pathname)) throw providerError('Unsupported Plex list.');

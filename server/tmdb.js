@@ -1,4 +1,5 @@
 import { providerError } from "./media.js";
+import { scalarText } from "./text.js";
 
 const TTL = 6 * 3600_000, PAGES = 3, MATCH_TTL = 24 * 3600_000, PATIENCE = 4000, REST = 30_000, LANES = 4;
 const movieGenres = { action: 28, comedy: 35, drama: 18, horror: 27, scifi: 878, animation: 16, documentary: 99, family: 10751, thriller: 53, crime: 80, romance: 10749, war: 10752 };
@@ -27,7 +28,7 @@ export const DISCOVER = [
   collection("toy-story", "Toy Story", 10194), collection("shrek", "Shrek", 2150), collection("fast", "Fast & Furious", 9485),
 ];
 
-export const titleKey = (title) => String(title || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
+export const titleKey = (title) => scalarText(title).replace(/\p{M}+/gu, "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
 
 export function createTmdb({ fetchData, key, now = Date.now }) {
   const cache = new Map();
@@ -178,7 +179,8 @@ export function matchLibrary(wanted, entries) {
     const t = e.titleKey ??= titleKey(e.title);
     if (!t) continue;
     if (e.year) byTitleYear.set(`${kind}:${t}:${e.year}`, byTitleYear.get(`${kind}:${t}:${e.year}`) || e);
-    byTitle.set(`${kind}:${t}`, [...(byTitle.get(`${kind}:${t}`) || []), e]);
+    const same = byTitle.get(`${kind}:${t}`);
+    if (same) same.push(e); else byTitle.set(`${kind}:${t}`, [e]);
   }
   const seen = new Set(), out = [];
   for (const w of wanted) {

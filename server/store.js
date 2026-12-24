@@ -7,6 +7,7 @@ import { mkdirSync, chmodSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { allows } from "./access.js";
+import { networkAddress } from "./media.js";
 import { categoryLoaded, isIptv } from './iptv-selection.js';
 import { FREE_TV_ID, freeTvConnection } from './free-tv.js';
 import {
@@ -38,6 +39,9 @@ const descriptions = {
   emby: "Your Emby media server",
   silo: "Your Silo media server",
 };
+const connectionAddresses = (config) => [config?.url, config?.guideUrl].flatMap((url) => {
+  try { return url ? [networkAddress(url)] : []; } catch { return []; }
+});
 const itemKey = (item) =>
   `${item.connectionId ?? "public"}:${item.type}:${item.id}`;
 
@@ -57,7 +61,7 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
   const writePlayerPreferences = (profileId, value) => db.prepare(
     'INSERT INTO profile_player_preferences (profile_id,subtitle_language,subtitles_enabled,audio_language,quality_id) VALUES (?,?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET subtitle_language=excluded.subtitle_language,subtitles_enabled=excluded.subtitles_enabled,audio_language=excluded.audio_language,quality_id=excluded.quality_id',
   ).run(profileId, value.subtitleLanguage, Number(value.subtitlesEnabled), value.audioLanguage, value.qualityId);
-  const browsers = installBrowserSessions(db);
+  const browsers = installBrowserSessions(db, parentalOf);
   const statements = new Map(), prepare = db.prepare.bind(db);
   db.prepare = (sql) => {
     let statement = statements.get(sql);
@@ -82,6 +86,7 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
       .all(userId)
       .map((p) => ({ ...publicProfile(p), ...parentalOf(p.id) }));
   }
+  const openProfileId = (userId) => profiles(userId).find((profile) => !profile.locked)?.id ?? null;
   function parentalOf(profileId) { return { ...defaultParental(), ...profileSetting(profileId, "parental") }; }
   function setupRequired() {
     return !db.prepare("SELECT id FROM users LIMIT 1").get();
@@ -119,10 +124,9 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
   }
   function createSession(userId, token, options = {}) {
     db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
-    const profile = profiles(userId)[0];
     const session = {
       id: randomUUID(),
-      profileId: options.profileId || profile?.id || null,
+      profileId: options.profileId || openProfileId(userId),
       userId,
       expiresAt: Date.now() + SESSION_LIFETIME_MS,
     };
@@ -158,8 +162,8 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
     if (row.session_scope === 'remote' && (!screen || screen.user_id !== row.id || screen.host_session_id !== row.parent_session_id)) return null;
     let profileId = screen && row.device_mode === 'remote' ? screen.profile_id : row.profile_id;
     if (!profileId) {
-      profileId = profiles(row.id)[0]?.id ?? null;
-      db.prepare("UPDATE sessions SET profile_id=? WHERE id=?").run(
+      profileId = openProfileId(row.id);
+      if (profileId) db.prepare("UPDATE sessions SET profile_id=? WHERE id=?").run(
         profileId,
         row.session_id,
       );
@@ -211,7 +215,7 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
       .get(String(id), userId);
     if (!row) throw httpError(404, "That connection was not found.");
     const config = connectionConfig(row);
-    return { ...publicConnection(row, config), config };
+    return { ...publicConnection(row, config), config, privateHosts: privateHosts(userId, config, row.id) };
   }
   function listConnections(userId, decrypted = false) {
     const rows = db
@@ -240,6 +244,8 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
       db.prepare(
         "INSERT INTO connections (id,user_id,type,name,encrypted_config,created_at) VALUES (?,?,?,?,?,?)",
       ).run(id, userId, type, name, encrypted, new Date().toISOString());
+    const approved = userSetting(userId, "homeNetworkSources");
+    if (approved?.[id]) setUserSetting(userId, "homeNetworkSources", { ...approved, [id]: approvedAddresses(approved[id], config) });
     return publicConnection(
       db
         .prepare("SELECT * FROM connections WHERE id=? AND user_id=?")
@@ -282,7 +288,7 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
     const shared = db.prepare('SELECT connection_id FROM connection_grants WHERE user_id=? ORDER BY rowid').all(userId).map(row => {
       const c=visibleConnection(userId,row.connection_id);
       if (decrypted) return c;
-      const {config,ownerId,...publicValue}=c; return publicValue;
+      const {config,ownerId,privateHosts,...publicValue}=c; return publicValue;
     });
     return [...listConnections(userId,decrypted), ...shared, ...builtIn];
   }
@@ -309,8 +315,32 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
   function userSetting(userId, key) { const row = db.prepare('SELECT value FROM user_settings WHERE user_id=? AND key=?').get(userId, key); return row ? JSON.parse(row.value) : undefined; }
   function setUserSetting(userId, key, value) { db.prepare('INSERT INTO user_settings (user_id,key,value) VALUES (?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value').run(userId, key, JSON.stringify(value)); return value; }
   function setProfileSetting(profileId, key, value) { db.prepare('INSERT INTO profile_settings (profile_id,key,value) VALUES (?,?,?) ON CONFLICT(profile_id,key) DO UPDATE SET value=excluded.value').run(profileId, key, JSON.stringify(value)); return value; }
+  const homeNetwork = (userId) => db.prepare("SELECT role FROM users WHERE id=?").get(userId)?.role === "owner" || userSetting(userId, "homeNetwork") === true;
+  const approvedAddresses = (approved, config) => connectionAddresses(config).map((address) => address.exact).filter((address) => approved?.includes(address));
+  function privateHosts(userId, config, connectionId) {
+    const addresses = connectionAddresses(config);
+    if (db.prepare("SELECT role FROM users WHERE id=?").get(userId)?.role === "owner") return [...new Set(addresses.map((address) => address.host))];
+    if (homeNetwork(userId)) return addresses.map((address) => address.exact);
+    return approvedAddresses(userSetting(userId, "homeNetworkSources")?.[connectionId], config);
+  }
+  // Member sources saved before the home network permission existed keep their exact addresses.
+  // A source that cannot be decrypted is recorded as null and read again at the next start.
+  function approveExistingSources() {
+    const first = !db.prepare("SELECT name FROM schema_migrations WHERE name='member-home-network'").get();
+    for (const row of db.prepare("SELECT c.* FROM connections c JOIN users u ON u.id=c.user_id WHERE u.role='member'").all()) {
+      const approved = userSetting(row.user_id, "homeNetworkSources") || {};
+      if (!first && approved[row.id] !== null) continue;
+      let addresses = null;
+      try { addresses = connectionAddresses(connectionConfig(row)).map((address) => address.exact); } catch {}
+      setUserSetting(row.user_id, "homeNetworkSources", { ...approved, [row.id]: addresses });
+    }
+    if (first) db.exec("INSERT INTO schema_migrations VALUES ('member-home-network')");
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try { approveExistingSources(); db.exec("COMMIT"); }
+  catch (error) { db.exec("ROLLBACK"); db.close(); throw error; }
   return {
-    db,
+    db, homeNetwork, privateHosts,
     visibleConnection, visibleConnections, connectionReader, visibleItem, stars, queue, freeTvEnabled, profileSetting, setProfileSetting, parentalOf, userSetting, setUserSetting,
     profileOwned(userId, id) { return !!db.prepare("SELECT id FROM profiles WHERE id=? AND user_id=?").get(id, userId); },
     renameProfile(userId, id, name, color) { db.prepare("UPDATE profiles SET name=COALESCE(?,name), color=COALESCE(?,color) WHERE id=? AND user_id=?").run(name ?? null, color ?? null, id, userId); },
@@ -320,7 +350,7 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
       else db.prepare("INSERT INTO app_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(`secret:${name}`, encryptJSON(value, key, `app-setting:${name}`));
     },
     setFreeTvEnabled(enabled) { db.prepare("INSERT INTO app_settings (key,value) VALUES ('freeTv',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(enabled ? 'on' : 'off'); },
-    listAccounts() { return db.prepare("SELECT * FROM users ORDER BY created_at,id").all().map(u=>({...publicUser(u), grants: db.prepare("SELECT access FROM connection_grants WHERE user_id=?").all(u.id).map(r=>JSON.parse(r.access))})); },
+    listAccounts() { return db.prepare("SELECT * FROM users ORDER BY created_at,id").all().map(u=>({...publicUser(u), homeNetwork: homeNetwork(u.id), grants: db.prepare("SELECT access FROM connection_grants WHERE user_id=?").all(u.id).map(r=>JSON.parse(r.access))})); },
     createMember({name,email,username,passwordHash,grants,independent=false,playbackDefaults=defaultPlayerPreferences}) {
       const defaults=validatePlayerPreferences(playbackDefaults);
       username = username || email.split("@")[0];
@@ -337,13 +367,14 @@ export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
       } catch(e) { db.exec("ROLLBACK"); throw e; }
       return publicUser(db.prepare("SELECT * FROM users WHERE id=?").get(id));
     },
-    updateMember(id,{name,disabled,grants,passwordHash}) {
+    updateMember(id,{name,disabled,grants,passwordHash,homeNetwork}) {
       const user=db.prepare("SELECT * FROM users WHERE id=? AND role='member'").get(id);
       if (!user) throw httpError(404,"That member account was not found.");
       db.exec("BEGIN IMMEDIATE");
       try {
         db.prepare("UPDATE users SET name=?,disabled=?,password_hash=? WHERE id=?").run(name??user.name,disabled===undefined?user.disabled:Number(disabled),passwordHash??user.password_hash,id);
         if (grants) { db.prepare("DELETE FROM connection_grants WHERE user_id=?").run(id); for(const g of grants) db.prepare("INSERT INTO connection_grants VALUES (?,?,?)").run(id,g.connectionId,JSON.stringify(g)); }
+        if (homeNetwork !== undefined) setUserSetting(id, "homeNetwork", homeNetwork);
         if (passwordHash || disabled) db.prepare("DELETE FROM sessions WHERE user_id=?").run(id);
         db.exec("COMMIT");
       } catch(e) {db.exec("ROLLBACK");throw e;}

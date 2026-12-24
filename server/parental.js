@@ -42,7 +42,7 @@ export function allowed(item, rules) {
   if (!rules) return true;
   if ((rules.hideAdult || rules.kids) && isAdult(item)) return false;
   if (rules.maxAge !== null && rules.maxAge !== undefined && ["movie", "series", "episode"].includes(item.type)) {
-    const age = ratingAge(item.contentRating);
+    const age = ratingAge(item.contentRating || (item.type === "episode" ? rules.seriesRating : undefined));
     if (age !== undefined) return age <= rules.maxAge;
     return !rules.kids;
   }
@@ -52,12 +52,14 @@ export function allowed(item, rules) {
 export const restricts = rules => !!rules && (rules.kids || rules.hideAdult || (rules.maxAge !== null && rules.maxAge !== undefined));
 
 const mediaLike = value => value && typeof value === "object" && typeof value.id === "string" && typeof value.type === "string" && typeof value.title === "string";
+const guideChannel = value => value && typeof value === "object" && typeof value.name === "string" && Array.isArray(value.airings);
 export function filterPayload(value, rules, depth = 0) {
   if (depth > 5 || !value || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.filter(entry => !mediaLike(entry) || allowed(entry, rules)).map(entry => filterPayload(entry, rules, depth + 1));
+  const hidden = entry => mediaLike(entry) ? !allowed(entry, rules) : guideChannel(entry) && !allowed({ type: "live", title: entry.name, category: entry.source }, rules);
+  if (Array.isArray(value)) return value.filter(entry => !hidden(entry) && !hidden(entry?.item)).map(entry => filterPayload(entry, rules, depth + 1));
   if (Array.isArray(value.categories) && (rules.kids || rules.hideAdult))
     value = { ...value, categories: value.categories.filter(c => !(c && ADULT.test(String(c.name || c.label || c.id || "")))) };
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, filterPayload(entry, rules, depth + 1)]));
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, hidden(entry) ? null : filterPayload(entry, rules, depth + 1)]));
 }
 
 export function hashCode(code) {

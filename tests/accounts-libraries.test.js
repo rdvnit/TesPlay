@@ -242,9 +242,10 @@ test('Plex hubs preserve server lists, watched posters and full-list pagination 
   const m=await f.member([grant(c.id,['movie'],{sections:['6']})]);
   const sections=await m.request(`/api/plex/${c.id}/sections`);assert.deepEqual(sections.data.sections.map(s=>s.title),['Movies']);
   const result=await m.request(`/api/plex/${c.id}/hubs?sectionId=6`);assert.equal(result.status,200);
-  assert.ok(result.data.hubs.some(h=>h.title==='Watchlist'));const hub=result.data.hubs.find(h=>h.title==='Movies soon to be removed');
+  assert.ok(!result.data.hubs.some(h=>h.title==='Watchlist'),'the owner keeps their own Watchlist');const hub=result.data.hubs.find(h=>h.title==='Movies soon to be removed');
   assert.equal(hub.items.length,1);
-  assert.equal(hub.items[0].watched,true);assert.equal(hub.items[0].artwork,'poster');assert.ok(!JSON.stringify(result.data).includes('private-plex-fixture'));
+  assert.ok(!('watched' in hub.items[0]));
+  assert.equal(hub.items[0].artwork,'poster');assert.ok(!JSON.stringify(result.data).includes('private-plex-fixture'));
   const full=await m.request(`/api/plex/${c.id}/list?listId=${encodeURIComponent(hub.id)}&page=2`);assert.equal(full.status,200);assert.equal(full.data.hasMore,true);assert.equal(full.data.items[0].id,'11');assert.equal(full.data.items.length,1);
   assert.equal((await m.request(`/api/plex/${c.id}/hubs?sectionId=7`)).status,403);
   const folder=Buffer.from('/library/metadata/99/children').toString('base64url');assert.equal((await m.request(`/api/catalog?connectionId=${c.id}&parentId=${folder}`)).status,403);
@@ -364,7 +365,7 @@ test('Plex continuity reads linked-profile history/watchlist and playback checkp
   fail=true;const failed=await f.owner('/api/library/progress',{item,seconds:70,duration:120,state:'paused'});assert.equal(failed.status,200);assert.match(failed.data.plexSyncError,/Saved in TesPlay/);assert.equal((await f.owner('/api/library/state')).data.progress[0].seconds,70);
   fail=false;calls.length=0;
   const m=await f.member([grant(c.id,['movie'],{sections:['6']})]);
-  const restricted=await m.request(`/api/plex/${c.id}/continuity`);assert.equal(restricted.status,200);assert.deepEqual(restricted.data.progress.map(p=>p.item.id),['11']);assert.ok(!calls.some(c=>c.u.pathname==='/library/sections/7/all'));
+  const restricted=await m.request(`/api/plex/${c.id}/continuity`);assert.equal(restricted.status,200);assert.deepEqual(restricted.data,{progress:[],watchlist:[],notes:[]});assert.ok(!calls.some(c=>c.u.pathname==='/library/sections/7/all'));
   assert.equal((await m.request(`/api/playback/options?connectionId=${c.id}&itemId=12&kind=movie`)).status,403);
   assert.equal((await m.request(`/api/playback/options?connectionId=${c.id}&itemId=11&kind=movie`)).status,200);
   const before=calls.length;await m.request('/api/library/progress',{item:{...item,id:'12'},seconds:10,duration:120,state:'playing'});assert.ok(!calls.slice(before).some(c=>c.u.pathname==='/:/timeline'));

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { validateConnection } from '../server/connection-routes.js';
 import { appFixture } from './helpers/app-fixture.js';
 
-const HOST = 'http://192.0.2.30:8096';
+const HOST = 'http://10.20.30.30:8096';
 const USER = 'e'.repeat(32), TOKEN = 'emby-secret-access-token';
 const items = {
   101: { Id: '101', Name: 'Synthetic Emby Film', Type: 'Movie', ProductionYear: 2023, ImageTags: { Primary: 'p1' }, UserData: { PlaybackPositionTicks: 0 }, OfficialRating: 'PG-13' },

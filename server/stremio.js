@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
 import { remoteData, requestRemote, validateRemoteUrl, providerError } from './media.js';
-import { plainText } from './text.js';
+import { plainText, scalarText } from './text.js';
 import { MATCH_LABELS, rankSubtitles, subtitleName, releaseInfo, remoteFileHash, streamReleaseName } from './subtitle-match.js';
 
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
@@ -303,7 +303,7 @@ export function registerStremioRoutes(app, ctx, dependencies = {}) {
   function mediaItem(req, c, meta, video, type = meta.type, single = false) {
     if (!validType(type)) type = 'movie';
     const kind = stremioKind(type);
-    const minutes = /^(\d+(?:\.\d+)?)\s*m(?:in(?:ute)?s?)?$/i.exec(String(video?.runtime || meta.runtime || '').trim());
+    const minutes = /^(\d+(?:\.\d+)?)\s*m(?:in(?:ute)?s?)?$/i.exec((scalarText(video?.runtime) || scalarText(meta.runtime)).trim());
     const duration = minutes ? Number(minutes[1]) * 60 : 0;
     return { id: stremioIdentity(type, meta.id, video?.id || null), connectionId: c.id, providerType: 'stremio', source: c.name,
       title: text(video?.title || meta.name), type: video ? 'episode' : single ? 'movie' : kind, contentKind: kind,
@@ -410,7 +410,7 @@ export function registerStremioRoutes(app, ctx, dependencies = {}) {
       const results = await pool(addons, async ({ addon, type }) => {
         const data = await fetchAddon(resourceUrl(addon, 'stream', type, id.videoId), { signal });
         return list(data.streams).slice(0, 100).filter(s => s && typeof s === 'object').map((stream, index) => ({ stream, addon,
-          id: hash(`${addon.key}:${index}:${stream.url || stream.infoHash || stream.externalUrl || ''}`),
+          id: hash(`${addon.key}:${index}:${scalarText(stream.url) || scalarText(stream.infoHash) || scalarText(stream.externalUrl)}`),
           label: text(stream.name || addon.manifest.name, 100), description: text(stream.description || stream.title, 500),
           reason: stremioStreamReason(stream) }));
       });
@@ -472,9 +472,9 @@ export function registerStremioRoutes(app, ctx, dependencies = {}) {
     const subtitles = labelSubtitles(rankSubtitles([...list(stream.subtitles).map(s => ({ ...s, addonName: selected.addon.manifest.name })), ...subtitleResults.flatMap((r, i) => (r.value || []).map(s => ({ ...s, addonName: subtitleAddons[i].addon.manifest.name })))].slice(0, 100).filter(s => s && typeof s === 'object'), video).flatMap(s => {
       try {
         if (typeof s.url !== 'string') return [];
-        const ext = /\.([a-z0-9]{1,5})$/i.exec(new URL(s.url).pathname.split('/').pop() || '')?.[1]?.toLowerCase();
+        const address = validateRemoteUrl(s.url), target = address.toString(), trackId = hash(target);
+        const ext = /\.([a-z0-9]{1,5})$/i.exec(address.pathname.split('/').pop() || '')?.[1]?.toLowerCase();
         if (ext && !['srt', 'vtt'].includes(ext)) return [];
-        const target = validateRemoteUrl(s.url).toString(), trackId = hash(target);
         if (seenSubtitles.has(trackId)) return [];
         seenSubtitles.add(trackId);
         return [{ id: trackId, language: text(s.lang, 20), ...(s.match ? { match: s.match } : {}), source: text(s.addonName, 60), ...(subtitleName(s) ? { name: text(subtitleName(s), 200) } : {}), url: ctx.media.register(req, c, { url: target, kind: 'subtitle', language: text(s.lang, 20), access: { type: stremioKind(id.type), contentKind: stremioKind(id.type) } }) }];
@@ -482,4 +482,8 @@ export function registerStremioRoutes(app, ctx, dependencies = {}) {
     }));
     res.json({ provider: 'stremio', url, type: hls ? 'hls' : 'video', streamKind: 'direct-file', subtitles, sourceId: selected.id, message: selected.addon.manifest.name });
   }));
+  return async function label(req, c, raw) {
+    const id = identity(raw), meta = await metadata(c, id.type, id.metaId);
+    return mediaItem(req, c, meta, id.videoId !== id.metaId ? list(meta.videos).find(v => v?.id === id.videoId) : null, id.type);
+  };
 }

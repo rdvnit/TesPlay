@@ -7,7 +7,7 @@ const PAIR_LIFETIME = 5 * 60 * 1000;
 
 export function registerRemoteRoutes(
   app,
-  { enabled = true, store, getProfileId, validateRemoteItem, requireAuth, startRemoteSession, authStatus, dataDir, media, mediaDependencies },
+  { enabled = true, store, getProfileId, validateRemoteItem, requireAuth, startRemoteSession, authStatus, openProfile, checkRemoteItem = validateRemoteItem, dataDir, media, mediaDependencies },
 ) {
   const rooms = new Map();
   const codes = new Map();
@@ -103,6 +103,7 @@ export function registerRemoteRoutes(
   app.post('/api/remote/connect',requireEnabled,full,(req,res)=>{
     const screen=store.screenById(req.body?.screenId);
     if (!screen || screen.user_id!==req.user.id || screen.host_session_id===req.session.id) throw httpError(404,'This screen is unavailable.');
+    openProfile(req,screen.profile_id,req.body?.householdCode);
     store.setRemoteBrowser(req,screen);const room=hydrate(screen);join(room);
     req.session.profileId=screen.profile_id;req.session.deviceMode='remote';req.session.remoteRoomId=screen.id;
     res.json({...authStatus(req),roomId:room.id});
@@ -118,7 +119,10 @@ export function registerRemoteRoutes(
   });
   app.post('/api/remote/join',requireEnabled,full,pairLimit,(req,res)=>{
     prune();const code=String(req.body?.code??'').replace(/\s/g,''),challenge=codes.get(code);
-    const room=findRoom(req,challenge?.roomId);codes.delete(code);if(room.hostSessionId!==req.session.id){store.setRemoteBrowser(req,store.screenById(room.id));req.session.deviceMode='remote';req.session.remoteRoomId=room.id;}join(room);res.json({...authStatus(req),roomId:room.id});
+    const screen=challenge&&store.screenById(challenge.roomId);
+    if(!screen||screen.user_id!==req.user.id)throw httpError(404,'This remote session is unavailable. Use the same account as the screen, then connect again.');
+    if(screen.host_session_id!==req.session.id){openProfile(req,screen.profile_id,req.body?.householdCode,{proven:true});store.setRemoteBrowser(req,screen);req.session.profileId=screen.profile_id;req.session.deviceMode='remote';req.session.remoteRoomId=screen.id;}
+    codes.delete(code);const room=hydrate(screen);join(room);res.json({...authStatus(req),roomId:room.id});
   });
 
   app.get("/api/remote/events", requireEnabled, (req, res) => {
@@ -163,7 +167,7 @@ export function registerRemoteRoutes(
     });
   });
 
-  app.post("/api/remote/command", requireEnabled, commandLimit, (req, res) => {
+  app.post("/api/remote/command", requireEnabled, commandLimit, async (req, res) => {
     const room = findRoom(req, req.body?.roomId);
     if (!room.joined)
       throw httpError(409, "Pair a phone before sending remote commands.");
@@ -217,7 +221,7 @@ export function registerRemoteRoutes(
         409,
         "Your screen is offline. Open TesPlay there; your remote will reconnect automatically.",
       );
-    const item = command === "load" ? validateRemoteItem(req) : undefined;
+    const item = command === "load" ? await checkRemoteItem(req) : undefined;
     if (item && ["series", "folder"].includes(item.type))
       throw httpError(
         400,

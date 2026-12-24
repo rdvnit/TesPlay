@@ -52,7 +52,7 @@ export default function DeviceApproval({
     if (!approved || !details?.remoteScreen || !onRemoteConnected) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const deadline = Date.now() + 120_000;
+    const deadline = Date.now() + 600_000;
     const poll = async () => {
       try {
         const auth = await api<Auth>("/auth/status", undefined, undefined, controller.signal);
@@ -83,7 +83,7 @@ export default function DeviceApproval({
             <Check size={40} className="approval-icon" />
             <h1>{details?.remoteScreen ? "Connecting your remote…" : "Sign-in approved."}</h1>
             <p>
-              {details?.remoteScreen ? "Your screen will sign in, then your phone remote opens automatically." : "Your screen will sign in automatically. You can return to it or manage your TesPlay settings here."}
+              {details?.remoteScreen ? "Your screen will sign in. If it asks who’s watching, choose a profile there. Then your phone remote opens automatically." : "Your screen will sign in automatically. You can return to it or manage your TesPlay settings here."}
             </p>
             {details?.remoteScreen && !error && <LoaderCircle className="spin" />}
             {error && <p className="form-error" role="alert">{error}</p>}

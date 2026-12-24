@@ -43,7 +43,7 @@ export function validateJellyfinConfig(config = {}, label = 'Jellyfin') {
 }
 
 export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensure, media, connection, route, saveConfig,
-  privateHosts, pageData, directPlayOnly, ctx }, flavor = 'jellyfin') {
+  pageData, directPlayOnly, ctx }, flavor = 'jellyfin') {
   const emby = flavor === 'emby', jellyfin = flavor === 'jellyfin', silo = flavor === 'silo', NAME = { jellyfin: 'Jellyfin', emby: 'Emby', silo: 'Silo' }[flavor];
   const itemId = emby ? /^(?:\d{1,20}|[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i : jellyfinId;
   const base = url => String(url).replace(/\/+$/, '');
@@ -58,16 +58,17 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
   const authHeaders = (device, token) => emby
     ? { 'X-Emby-Authorization': authorization(device, token), ...(token ? { 'X-Emby-Token': token } : {}) }
     : { Authorization: authorization(device, token) };
-  async function call(url, device, token, pathname, { method = 'GET', params, body, text = false } = {}) {
+  const siteOf = c => ({ url: c.config.url, privateHosts: c.privateHosts });
+  async function call({ url, privateHosts }, device, token, pathname, { method = 'GET', params, body, text = false } = {}) {
     return fetchData(endpoint(url, pathname, params), {
       method, text,
       headers: { Accept: 'application/json', ...authHeaders(device, token), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      allowedPrivateHosts: privateHosts(url),
+      allowedPrivateHosts: privateHosts,
     });
   }
-  async function signIn(url, device, username, password) {
-    const result = await call(url, device, null, '/Users/AuthenticateByName', { method: 'POST', body: { Username: username, Pw: password || '' } })
+  async function signIn(site, device, username, password) {
+    const result = await call(site, device, null, '/Users/AuthenticateByName', { method: 'POST', body: { Username: username, Pw: password || '' } })
       .catch(error => { throw /HTTP 40[13]/.test(error.message) ? providerError(`${NAME} did not accept this username and password.`, 400) : error; });
     return session(result);
   }
@@ -80,7 +81,7 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
     if (c.config.accessToken && c.config.userId) return { token: c.config.accessToken, userId: c.config.userId };
     if (!c.config.username) throw providerError(`Sign in to ${NAME} first. Edit this connection and enter your username and password${jellyfin ? ', or use Quick Connect' : ''}.`, 409);
     if (!logins.has(c.id)) logins.set(c.id, (async () => {
-      const signed = await signIn(c.config.url, deviceId(c), c.config.username, c.config.password);
+      const signed = await signIn(siteOf(c), deviceId(c), c.config.username, c.config.password);
       saveConfig(req, c, { ...signed, deviceId: deviceId(c), password: '' });
       return { token: signed.accessToken, userId: signed.userId };
     })().finally(() => logins.delete(c.id)));
@@ -89,7 +90,7 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
   async function request(req, c, pathname, options = {}) {
     const { token, userId } = await auth(req, c);
     const params = options.user === false ? options.params : { userId, ...options.params };
-    try { return await call(c.config.url, deviceId(c), token, pathname, { ...options, params }); }
+    try { return await call(siteOf(c), deviceId(c), token, pathname, { ...options, params }); }
     catch (error) {
       if (error.status === 400 && /HTTP 40[13]/.test(error.message)) throw providerError(`${NAME} rejected the saved sign-in. Edit this connection and sign in again.`, 409);
       throw error;
@@ -200,14 +201,14 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
   if (jellyfin) {
   const manager = (req, res, next) => ctx.requireConnectionManager ? ctx.requireConnectionManager(req, res, next) : next();
   const pending = new Map();
-  function target(req) {
+  function target(req, userId = req.user.id) {
     if (req.body?.connectionId) {
       const c = ctx.getManagedConnection ? ctx.getManagedConnection(req, String(req.body.connectionId)) : connection(req, req.body.connectionId);
       if (c.type !== 'jellyfin') throw providerError('Incorrect connection type.');
-      return { url: c.config.url, device: deviceId(c), connection: c };
+      return { ...siteOf(c), device: deviceId(c), connection: c };
     }
     const { url } = validateJellyfinConfig({ url: req.body?.url });
-    return { url, device: randomBytes(16).toString('hex') };
+    return { url, privateHosts: ctx.privateHosts?.(userId, { url }), device: randomBytes(16).toString('hex') };
   }
   const signedConfig = (t, signed) => ({ url: t.url, deviceId: t.device, ...signed, password: '' });
   function store(req, t, signed, name) {
@@ -215,20 +216,20 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
     if (t.connection) { saveConfig(req, t.connection, config); return ctx.getConnection(req, t.connection.id); }
     return ctx.saveConnection(req, { type: 'jellyfin', name: cleanText(name || 'Jellyfin').slice(0, 80) || 'Jellyfin', config });
   }
-  const publicConnection = value => { const { config, ...rest } = value; return rest; };
+  const publicConnection = value => { const { config, privateHosts, ...rest } = value; return rest; };
   async function quickStart(t) {
-    const result = await call(t.url, t.device, null, '/QuickConnect/Initiate', { method: 'POST' })
+    const result = await call(t, t.device, null, '/QuickConnect/Initiate', { method: 'POST' })
       .catch(error => { throw /HTTP 40[13]/.test(error.message) ? providerError(`Quick Connect is turned off on this ${NAME} server. Sign in with a username and password instead.`, 400) : error; });
     if (!result?.Secret || !/^\d{4,8}$/.test(String(result.Code || ''))) throw providerError(`${NAME} returned an invalid Quick Connect code.`, 502);
     return { secret: String(result.Secret), code: String(result.Code) };
   }
   async function quickCheck(t, secret) {
-    const state = await call(t.url, t.device, null, '/QuickConnect/Connect', { params: { secret } });
+    const state = await call(t, t.device, null, '/QuickConnect/Connect', { params: { secret } });
     if (!state?.Authenticated) return null;
-    return session(await call(t.url, t.device, null, '/Users/AuthenticateWithQuickConnect', { method: 'POST', body: { Secret: secret } }));
+    return session(await call(t, t.device, null, '/Users/AuthenticateWithQuickConnect', { method: 'POST', body: { Secret: secret } }));
   }
   ctx.jellyfinQuickConnect = {
-    async start(url) { const t = target({ body: { url } }); return { ...t, ...(await quickStart(t)) }; },
+    async start(url, userId) { const t = target({ body: { url } }, userId); return { ...t, ...(await quickStart(t)) }; },
     check: pending => quickCheck(pending, pending.secret),
     config: signedConfig,
   };
@@ -255,13 +256,14 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
     const t = target(req);
     const username = String(req.body?.username || '');
     if (!username || username.length > 128 || String(req.body?.password || '').length > 256) throw providerError(`Enter your ${NAME} username and password.`);
-    const signed = await signIn(t.url, t.device, username, String(req.body?.password || ''));
+    const signed = await signIn(t, t.device, username, String(req.body?.password || ''));
     res.json({ connection: publicConnection(store(req, t, signed, req.body?.name)) });
   }));
 
   }
 
   return {
+    async label(req, c, value) { return itemId.test(value) ? item(req, c, await lookup(req, c, value)) : { type: 'folder' }; },
     async index(req, c) {
       const data = await request(req, c, '/Items', { params: { includeItemTypes: 'Movie,Series', recursive: true, fields, enableUserData: true, limit: 20000 } });
       return (Array.isArray(data?.Items) ? data.Items : []).filter(x => kindOf(x.Type) && itemId.test(String(x.Id))).map(x => ({ x, value: item(req, c, x) }))
@@ -344,10 +346,10 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
       const subtitles = streams.filter(s => s.Type === 'Subtitle' && s.IsTextSubtitleStream && Number.isSafeInteger(s.Index)).slice(0, 20).map(s => ({
         id: `jellyfin-subtitle-${s.Index}`, label: cleanText(s.DisplayTitle || s.Language || 'Subtitles'), language: s.Language || 'und',
         url: media.register(req, c, { url: endpoint(c.config.url, `/Videos/${value}/${source.Id}/Subtitles/${s.Index}${emby ? '' : '/0'}/Stream.vtt`).toString(),
-          headers, allowedPrivateHosts: privateHosts(c.config.url), kind: 'subtitle' }),
+          headers, allowedPrivateHosts: c.privateHosts, kind: 'subtitle' }),
       }));
       return {
-        url: media.register(req, c, { url: url.toString(), headers, allowedPrivateHosts: privateHosts(c.config.url), kind: direct ? 'video' : 'hls' }),
+        url: media.register(req, c, { url: url.toString(), headers, allowedPrivateHosts: c.privateHosts, kind: direct ? 'video' : 'hls' }),
         type: direct ? 'video' : 'hls', provider: flavor, subtitles, directPlay, audioTracks: tracks, selectedAudioTrackId,
         resumeSeconds: Math.max(0, Number(x.UserData?.PlaybackPositionTicks || 0) / ticks),
         ...(direct ? {} : { message: `${NAME} is converting this title for browser playback.` }),

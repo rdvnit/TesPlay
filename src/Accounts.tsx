@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Plus, Save, ChevronDown, Trash2 } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { Busy, Modal, ConnectorLogo } from './components';
-import { Group, LinkRow, MiniButton } from './settings/rows';
+import { Group, LinkRow, MiniButton, SwitchRow } from './settings/rows';
 import type { Connection, Grant } from './types';
 import PlaybackDefaultsFields from './PlaybackDefaultsFields';
 import { defaultPlayerPreferences } from './player-preferences';
-type Account={id:string;name:string;email:string|null;username:string;role:'owner'|'member';disabled:boolean;grants:Grant[]};
+type Account={id:string;name:string;email:string|null;username:string;role:'owner'|'member';disabled:boolean;homeNetwork:boolean;grants:Grant[]};
 const kinds:Record<string,string[]>={jellyfin:['movie','series'],emby:['movie','series'],silo:['movie','series'],channels:['live','series','movie'],stremio:['movie','series'],plex:['movie','series','audio'],xtream:['movie','series','live'],m3u:['live'],youtube:['video'],drive:['video','audio'],local:['video','audio']};
 const labels:Record<string,string>={movie:'Movies',series:'TV shows',live:'Live TV',video:'Videos',audio:'Music & audio'};
 type GoogleLink={accountId:string;email:string;linkedAt:string};
@@ -14,7 +14,7 @@ const avatarColors=['#c2410c','#2563c9','#1d7a52','#7c3aed','#b45309','#be185d']
 export default function Accounts({connections,onToast,googleSignIn,onLinks}:{connections:Connection[];onToast:(s:string)=>void;googleSignIn:boolean;onLinks?:(links:GoogleLink[])=>void}) {
   const [accounts,setAccounts]=useState<Account[]>([]),[busy,setBusy]=useState(true),[error,setError]=useState('');
   const [playbackDefaults,setPlaybackDefaults]=useState(defaultPlayerPreferences);
-  const [editing,setEditing]=useState<Account|'new'|null>(null),[name,setName]=useState(''),[username,setUsername]=useState(''),[password,setPassword]=useState(''),[grants,setGrants]=useState<Grant[]>([]),[saving,setSaving]=useState(false);
+  const [editing,setEditing]=useState<Account|'new'|null>(null),[name,setName]=useState(''),[username,setUsername]=useState(''),[password,setPassword]=useState(''),[grants,setGrants]=useState<Grant[]>([]),[homeNetwork,setHomeNetwork]=useState(false),[saving,setSaving]=useState(false);
   const [expanded,setExpanded]=useState<string|null>(null),[confirmation,setConfirmation]=useState<{account:Account;action:'toggle'|'delete'}|null>(null);
   const [options,setOptions]=useState<Record<string,{id:string;name:string}[]>>({});
   const [links,setLinks]=useState<GoogleLink[]>([]),[linking,setLinking]=useState<Account|null>(null),[linkEmail,setLinkEmail]=useState('');
@@ -41,7 +41,7 @@ export default function Accounts({connections,onToast,googleSignIn,onLinks}:{con
     }
     return()=>controller.abort();
   },[editing,connections]);
-  const edit=(value:Account|'new')=>{setEditing(value);setName(value==='new'?'':value.name);setUsername(value==='new'?'':value.username);setPassword('');setExpanded(null);setGrants(value==='new'?[]:value.grants);setPlaybackDefaults(defaultPlayerPreferences);setError('');};
+  const edit=(value:Account|'new')=>{setEditing(value);setName(value==='new'?'':value.name);setUsername(value==='new'?'':value.username);setPassword('');setExpanded(null);setGrants(value==='new'?[]:value.grants);setHomeNetwork(value!=='new'&&value.homeNetwork);setPlaybackDefaults(defaultPlayerPreferences);setError('');};
   const update=(id:string,value:Partial<Grant>)=>setGrants(g=>g.map(x=>x.connectionId===id?{...x,...value}:x));
   const toggle=(c:Connection)=>setGrants(g=>g.some(x=>x.connectionId===c.id)?g.filter(x=>x.connectionId!==c.id):[...g,{connectionId:c.id,kinds:kinds[c.type]||['video'],sections:null,categories:null}]);
   const confirm = (account:Account,action:'toggle'|'delete') => { setError(''); setConfirmation({account,action}); };
@@ -88,11 +88,12 @@ export default function Accounts({connections,onToast,googleSignIn,onLinks}:{con
       <div className="form-actions account-confirm-actions"><button className="button ghost" disabled={saving} onClick={()=>setConfirmation(null)}>Cancel</button><button className={`button ${confirmation.action==='delete'||!confirmation.account.disabled?'danger':'primary'}`} disabled={saving} onClick={()=>void applyConfirmation()}>{saving?confirmation.action==='delete'?'Deleting…':'Saving…':confirmation.action==='delete'?'Delete account':confirmation.account.disabled?'Re-enable account':'Disable account'}</button></div>
     </Modal>}
     {editing&&<Modal title={editing==='new'?'Create an account':`Manage ${editing.name}`} onClose={()=>{setEditing(null);setPassword('');}} wide>
-      <form className="account-form" onSubmit={async e=>{e.preventDefault();setSaving(true);setError('');try{const body={name,grants,...(editing==='new'?{username,password,playbackDefaults}:{...(password?{password}:{})})};await api(editing==='new'?'/accounts':`/accounts/${editing.id}`,body,editing==='new'?'POST':'PATCH');await reload();setEditing(null);setPassword('');onToast(editing==='new'?'Account created. Share the sign-in details with them.':'Account access saved.');}catch(err){setError(errorMessage(err));}finally{setSaving(false);}}}>
+      <form className="account-form" onSubmit={async e=>{e.preventDefault();setSaving(true);setError('');try{const body={name,grants,...(editing==='new'?{username,password,playbackDefaults}:{homeNetwork,...(password?{password}:{})})};await api(editing==='new'?'/accounts':`/accounts/${editing.id}`,body,editing==='new'?'POST':'PATCH');await reload();setEditing(null);setPassword('');onToast(editing==='new'?'Account created. Share the sign-in details with them.':'Account access saved.');}catch(err){setError(errorMessage(err));}finally{setSaving(false);}}}>
         <div className="form-grid"><label>Name<input required maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label><label>Username<input required minLength={3} maxLength={40} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{2,39}" disabled={editing!=='new'} value={username} onChange={e=>setUsername(e.target.value)} autoComplete="off" placeholder="Choose a sign-in name"/></label></div>
         <label>{editing==='new'?'Password':'Reset password'}<input type="password" required={editing==='new'} minLength={12} maxLength={256} value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" placeholder={editing==='new'?'At least 12 characters':'Leave blank to keep the current password'}/></label>
         {editing!=='new'&&<p className="form-help">Setting a new password signs this account out on all devices.</p>}
         {editing==='new'&&<PlaybackDefaultsFields value={playbackDefaults} onChange={setPlaybackDefaults} disabled={saving}/>}
+        {editing!=='new'&&<div className="tp-list"><SwitchRow title="Can use home network addresses" sub="Lets this person add sources that run on devices in your home. Sources you share and sources they already had keep working without it." checked={homeNetwork} onChange={setHomeNetwork} disabled={saving}/></div>}
         <fieldset className="grant-list"><legend>Shared connections</legend>{connections.filter(c=>!c.builtIn).map(c=>{const grant=grants.find(g=>g.connectionId===c.id),field=c.type==='plex'?'sections':'categories';return <div className={`connection-grant ${grant?'selected':''}`} key={c.id}>
           <div className="connection-grant-row"><button type="button" className="connector-choice" aria-pressed={!!grant} aria-label={`Share ${c.name}`} onClick={()=>toggle(c)}><ConnectorLogo type={c.type}/><span><strong>{c.type==='youtube'?'YouTube':c.name}</strong><small>{grant?'Shared with this account':'Not shared'}</small></span></button><button type="button" className="grant-permissions" disabled={!grant} aria-expanded={expanded===c.id} onClick={()=>setExpanded(expanded===c.id?null:c.id)}>Permissions <ChevronDown size={15}/></button></div>
           {grant&&expanded===c.id&&<div className="grant-details"><div className="grant-kinds">{(kinds[c.type]||[]).map(k=><label className="check-label" key={k}><input type="checkbox" checked={grant.kinds.includes(k)} onChange={e=>update(c.id,{kinds:e.target.checked?[...grant.kinds,k]:grant.kinds.filter(x=>x!==k)})}/>{labels[k]}</label>)}</div>

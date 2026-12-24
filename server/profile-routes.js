@@ -4,14 +4,34 @@ import { codeMatches, filterPayload, hashCode, restricts, validateParental } fro
 const CODE_KEY = "householdCode";
 const PARENTAL_FIELDS = ["kids", "maxAge", "hideAdult", "locked"];
 
-export function registerProfileRoutes(
-  app,
-  { store, getProfileId, authStatus },
-) {
+const id = "[^/]+";
+const paths = (...list) => new RegExp(`^(?:${list.join("|")})/?$`, "i");
+const SIGN_IN = ["/auth/.+", "/connect/.+", "/health", "/screen-check"];
+const KIDS_MAY = {
+  GET: paths(...SIGN_IN, "/connections", "/connection-capabilities", "/catalog", "/episodes(?:/next)?", "/playback(?:/options)?", "/details/file-info", "/epg",
+    `/discover(?:/${id})?`, "/tmdb/(?:logo|info)", "/library/state", "/settings", "/player/preferences", "/processing/(?:screen|policy)", "/free-tv", "/profiles", "/browsers",
+    "/subtitles/online", `(?:/v1)?/media/${id}`, `/plex/${id}/(?:continuity|sections|hubs|list|logo/${id})`, `/channels/${id}/(?:guide|now|airing)`, `/stremio/${id}/catalogs`,
+    `/youtube/${id}/(?:home|feed|latest|subscriptions|playlists|search|channel/${id}/videos|playlist/${id}/videos)`, `/drive/artwork/${id}/${id}`,
+    "/remote/(?:events|state|screens|media)", `/remote/media/${id}/(?:status|playback)`),
+  POST: paths(...SIGN_IN, "/profiles", `/profiles/${id}/select`, "/account/household-code/check", "/library/(?:favorites|progress|stars|queue)", "/subtitles/online/download",
+    `/media/${id}/heartbeat`, "/remote/(?:screen|screen/disconnect|connect|disconnect|pair|join|command|state)", `/remote/media/(?:link|upload|upload/${id}/complete)`),
+  PUT: paths("/account/household-code", "/library/live-layout", `/remote/media/upload/${id}`),
+  PATCH: paths(`/profiles/${id}`, "/player/preferences", "/processing/screen"),
+  DELETE: paths(`/profiles/${id}`, `(?:/v1)?/media/${id}`, `/remote/media/${id}`),
+};
+const UNCHOSEN_MAY = {
+  GET: paths(...SIGN_IN, "/profiles", "/settings"),
+  POST: paths(...SIGN_IN, `/profiles/${id}/select`, "/account/household-code/check"),
+};
+const may = (list, req) => !!list[req.method === "HEAD" ? "GET" : req.method]?.test(req.path);
+
+export function createProfileGuard(store) {
   const misses = new Map();
+  const active = (req) => req.session?.profileId ? store.parentalOf(req.session.profileId) : null;
   function checkCode(req, code, { required = true } = {}) {
     const stored = store.userSetting(req.user.id, CODE_KEY);
     if (!stored) { if (required) throw httpError(400, "Set a household code first, in Settings → Accounts → Profiles."); return; }
+    if (code === undefined || code === null || code === "") throw Object.assign(httpError(403, "This needs the household code."), { code: "household_code" });
     const now = Date.now(), entry = misses.get(req.user.id);
     if (entry && entry.count >= 5 && now - entry.at < 60_000) throw httpError(429, "Too many wrong codes. Try again in a minute.");
     if (!codeMatches(stored, typeof code === "string" ? code : String(code ?? ""))) {
@@ -20,7 +40,27 @@ export function registerProfileRoutes(
     }
     misses.delete(req.user.id);
   }
-  const active = (req) => { const id = getProfileId(req); return id ? store.parentalOf(id) : null; };
+  function openProfile(req, profileId, code, { proven = false } = {}) {
+    // An attached phone shows its screen's profile, so its own stored profile decides too.
+    const own = store.sessionById(req.session.id)?.profile_id;
+    const leavesKids = [own, req.session.profileId].some((from) => from && from !== profileId && store.parentalOf(from).kids);
+    if (leavesKids || (!proven && own !== profileId && store.parentalOf(profileId).locked)) checkCode(req, code, { required: false });
+  }
+  function gate(req, _res, next) {
+    if (!req.session) return next();
+    const rules = active(req);
+    if (!rules && !may(UNCHOSEN_MAY, req)) return next(httpError(409, "Select a profile first."));
+    if (rules?.kids && !may(KIDS_MAY, req)) return next(httpError(403, "A kids profile can't do this. Switch to another profile."));
+    next();
+  }
+  return { active, checkCode, openProfile, gate };
+}
+
+export function registerProfileRoutes(
+  app,
+  { store, getProfileId, authStatus, guard },
+) {
+  const { active, checkCode, openProfile } = guard;
   const listing = (req) => ({
     profiles: store.profiles(req.user.id),
     activeProfileId: req.session.profileId,
@@ -28,18 +68,12 @@ export function registerProfileRoutes(
   });
   const notFromKids = (req) => { if (active(req)?.kids) checkCode(req, req.body?.code); };
 
-  const adminPaths = /^\/(connections|accounts|account\/password|settings|processing|free-tv|setup-codes|plex\/pin|plex\/[^/]+\/(server|servers|profile|profiles)|jellyfin\/|stremio\/(link|addon)|drive\/auth|youtube\/auth|browsers)/;
   app.use("/api", (req, res, next) => {
-    const writes = req.method !== "GET" || /^\/connections\/[^/]+\/config/.test(req.path);
-    if (writes && adminPaths.test(req.path) && active(req)?.kids) return next(httpError(403, "A kids profile can't change this. Switch to another profile."));
-    next();
-  });
-  app.use("/api", (req, res, next) => {
-    if (req.method !== "GET" || /^\/(library|profiles|auth|account|accounts|settings|player|remote\/events|health)\b/.test(req.path)) return next();
+    if (!["GET", "HEAD"].includes(req.method) || /^\/(library|profiles|auth|account|accounts|settings|player|remote\/events|health)\b/i.test(req.path)) return next();
     const rules = active(req);
     if (!restricts(rules)) return next();
     const json = res.json.bind(res);
-    res.json = (body) => json(res.statusCode >= 400 ? body : filterPayload(body, rules));
+    res.json = (body) => json(res.statusCode >= 400 ? body : filterPayload(body, { ...rules, seriesRating: req.seriesRating }));
     next();
   });
 
@@ -84,8 +118,7 @@ export function registerProfileRoutes(
     );
   });
   app.post("/api/profiles/:id/select", (req, res) => {
-    if (req.params.id !== req.session.profileId && store.profileOwned(req.user.id, req.params.id)
-      && (store.parentalOf(req.params.id).locked || active(req)?.kids)) checkCode(req, req.body?.code, { required: false });
+    if (store.profileOwned(req.user.id, req.params.id)) openProfile(req, req.params.id, req.body?.code);
     store.selectProfile(req.user.id, req.session.id, req.params.id);
     req.session.profileId = req.params.id;
     req.session.deviceMode = "browser";

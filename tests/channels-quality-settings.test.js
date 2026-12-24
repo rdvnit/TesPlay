@@ -14,7 +14,7 @@ test('Channels maxQuality validates only the supported values, including partial
   for (const maxQuality of ['', 'auto', '2000', null, 2000, {}, []]) {
     assert.throws(() => validateConnection({type:'channels', config:{maxQuality}}), {status:400});
   }
-  assert.deepEqual(validateConnection({type:'channels', config:{url:'http://192.0.2.10'}}).config, {url:'http://192.0.2.10'});
+  assert.deepEqual(validateConnection({type:'channels', config:{url:'http://10.20.30.10'}}).config, {url:'http://10.20.30.10'});
   assert.doesNotThrow(() => validateConnection({name:'Renamed'}, {type:'channels', name:'DVR', config:{maxQuality:'2000-720'}}));
 });
 
@@ -33,7 +33,7 @@ test('Channels maxQuality survives encrypted config round trips and edits withou
     return {status:r.status, body:await r.json()};
   }
   assert.equal((await request('auth/setup','POST',{name:'Synthetic', email:'synthetic@example.test', password:'synthetic long password', setupToken:'synthetic-setup'})).status,201);
-  const created = await request('connections','POST',{type:'channels', name:'Synthetic DVR', config:{url:'http://192.0.2.10:8089'}});
+  const created = await request('connections','POST',{type:'channels', name:'Synthetic DVR', config:{url:'http://10.20.30.10:8089'}});
   assert.equal(created.status,201);
   const id = created.body.connection.id;
   assert.equal((await request(`connections/${id}/config`)).body.config.maxQuality, undefined, 'missing means original');

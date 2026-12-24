@@ -38,9 +38,11 @@ export default function ConnectionEditor({ adding, editing, editConfig, configur
   checkPlex: () => Promise<void>;
 }) {
   const [playlist, setPlaylist] = useState('');
+  const [addressTyped, setAddressTyped] = useState(false);
   const [showPlexAdvanced,setShowPlexAdvanced]=useState(false);
   const [youtubeMode, setYoutubeMode] = useState<YouTubeAuthMode>(() => editing ? youtubeAuthMode(editConfig, configuredFields) : 'apiKey');
   const connectionFields = fieldsFor(adding, youtubeMode);
+  const asksSecretAgain = Boolean(editing) && connectionFields.some(f => f.key === 'url') && connectionFields.some(f => ['password', 'token'].includes(f.key));
   const newIptv = !editing && ['xtream', 'm3u'].includes(adding);
   const formRef = useRef<HTMLFormElement>(null), categoryRequest = useRef<AbortController | null>(null);
   const [categories, setCategories] = useState<IptvCategory[]>([]), [selection, setSelection] = useState<IptvSelection>([]);
@@ -219,9 +221,11 @@ export default function ConnectionEditor({ adding, editing, editConfig, configur
             <p className="form-help">
               Saved credentials stay hidden. Leave a saved field empty to
               keep its current value.
+              {asksSecretAgain && ` If you change the server address, enter the ${adding === 'plex' ? 'token' : 'password'} again too.`}
             </p>
           )}
           {!(managedGoogle&&['drive','youtube'].includes(adding))&&!(adding==='plex'&&!editing&&!showPlexAdvanced)&&<form ref={formRef} onSubmit={submitForm} key={`${editing?.id || "new"}:${adding}`} onChange={event => {
+            if (event.target instanceof HTMLInputElement && event.target.name === 'url') setAddressTyped(Boolean(event.target.value.trim()));
             if (newIptv && event.target instanceof HTMLInputElement && event.target.name && event.target.name !== 'name') invalidateCategories();
           }}>
             <div className="connection-details-fields" hidden={categoryStep}>
@@ -246,7 +250,9 @@ export default function ConnectionEditor({ adding, editing, editConfig, configur
                     !f.optional && !configuredFields.includes(f.key) && !(adding==='m3u' && f.key==='url' && playlist.trim())
                   }
                   placeholder={
-                    configuredFields.includes(f.key) && !editConfig[f.key]
+                    addressTyped && asksSecretAgain && ['password', 'token'].includes(f.key)
+                      ? "Enter it again for the new address"
+                      : configuredFields.includes(f.key) && !editConfig[f.key]
                       ? "Saved. Leave blank to keep"
                       : f.placeholder
                   }

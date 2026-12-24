@@ -75,16 +75,17 @@ export function createQrChallenges({ now = Date.now, capacity = 1000 } = {}) {
       const { code, expiresAt, remoteScreen } = verifyApproval(id, token);
       return { code, expiresAt, ...(remoteScreen ? { remoteScreen: true } : {}) };
     },
-    approve(id, token, userId, sessionId) {
+    approve(id, token, userId, sessionId, profileId) {
       const challenge = verifyApproval(id, token);
       challenge.userId = userId;
+      challenge.profileId = profileId;
       if(challenge.remoteScreen)challenge.approverSessionId=sessionId;
     },
     poll(id, binding) {
       const challenge = verifyBrowser(id, binding);
       if (!challenge.userId) return { status: "pending" };
       challenges.delete(id);
-      return { status: "approved", userId: challenge.userId, ...(challenge.remoteScreen ? {remoteScreen:true,approverSessionId:challenge.approverSessionId} : {}) };
+      return { status: "approved", userId: challenge.userId, ...(challenge.profileId ? { profileId: challenge.profileId } : {}), ...(challenge.remoteScreen ? {remoteScreen:true,approverSessionId:challenge.approverSessionId} : {}) };
     },
     revokeUser(userId) { for(const [id,challenge] of challenges) if(challenge.userId===userId) challenges.delete(id); },
     cancel(id, binding) {
@@ -138,6 +139,11 @@ export function registerQrAuthRoutes(
     res.clearCookie(QR_COOKIE, options);
   }
 
+  const startsOn = (userId, profileId) => {
+    if (!profileId || !store.profileOwned(userId, profileId)) return undefined;
+    const { kids, locked } = store.parentalOf(profileId);
+    return kids || !locked ? profileId : undefined;
+  };
   app.post("/api/auth/qr/init", initLimit, (req, res) => {
     const binding = randomToken();
     const { token, ...challenge } = challenges.create(
@@ -158,14 +164,12 @@ export function registerQrAuthRoutes(
     if (result.status === "pending") return res.json(result);
     const user = store.findUserById(result.userId);
     if (!user || user.disabled) throw httpError(410, "This account is no longer available.");
-    startSession(req, res, user);
+    startSession(req, res, user, { profileId: startsOn(user.id, result.profileId) });
     if(result.remoteScreen) {
-      const screen=store.ensureScreen(req);
-      req.session.deviceMode='screen';
-      const phone=store.sessionById(result.approverSessionId);
-      if(phone && phone.user_id===user.id && phone.scope==='full') {
-        store.setRemoteBrowser({user,session:{id:phone.id}},screen);
-        store.joinScreen(screen.id);
+      store.phoneWaits(req.session.id, result.approverSessionId);
+      if(req.session.profileId) {
+        store.ensureScreen(req);
+        req.session.deviceMode='screen';
       }
     }
     clearQrCookie(req, res);
@@ -175,7 +179,7 @@ export function registerQrAuthRoutes(
     res.json(challenges.details(req.body?.id, req.body?.token));
   });
   app.post("/api/auth/qr/approve", requireAuth, approvalLimit, (req, res) => {
-    challenges.approve(req.body?.id, req.body?.token, req.user.id, req.session.id);
+    challenges.approve(req.body?.id, req.body?.token, req.user.id, req.session.id, startsOn(req.user.id, req.session.profileId));
     res.json({ ok: true });
   });
   app.post("/api/auth/qr/cancel", pollLimit, (req, res) => {

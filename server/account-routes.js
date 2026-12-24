@@ -51,6 +51,11 @@ export function registerAccountRoutes(app, { store, requireOwner, qrAuth }) {
         throw httpError(400, "Choose whether this account is enabled.");
       update.disabled = req.body.disabled;
     }
+    if (req.body?.homeNetwork !== undefined) {
+      if (typeof req.body.homeNetwork !== "boolean")
+        throw httpError(400, "Choose whether this account can use home network addresses.");
+      update.homeNetwork = req.body.homeNetwork;
+    }
     if (req.body?.grants !== undefined)
       update.grants = validateGrants(
         req.body.grants,

@@ -1,15 +1,28 @@
 import { createGunzip } from "node:zlib";
 import { Readable } from "node:stream";
-import { plainText } from "./text.js";
+import { plainText, scalarText } from "./text.js";
 
 const PAST = 7 * 86400_000, AHEAD = 4 * 86400_000;
 const MAX_BYTES = 400 * 1024 * 1024;
+const MAX_PENDING = 1_000_000;
 const REFRESH = 6 * 3600_000, RETRY = 15 * 60_000;
 
 const attr = (attributes, name) => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(attributes)?.[1]
   ?? new RegExp(`\\b${name}\\s*=\\s*'([^']*)'`).exec(attributes)?.[1];
+function* elements(text, name) {
+  const open = `<${name}`, close = `</${name}>`;
+  for (let at = 0; (at = text.indexOf(open, at)) >= 0;) {
+    at += open.length;
+    if (/\w/.test(text.charAt(at))) continue;
+    const tagEnd = text.indexOf('>', at), end = tagEnd < 0 ? -1 : text.indexOf(close, tagEnd + 1);
+    if (end < 0) return;
+    yield [text.slice(at, tagEnd), text.slice(tagEnd + 1, end)];
+    at = end + close.length;
+  }
+}
+const endOf = (text, close) => { const at = text.lastIndexOf(close); return at < 0 ? 0 : at + close.length; };
 const element = (body, name) => {
-  const match = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`).exec(body);
+  const match = elements(body, name).next().value;
   return match ? plainText(match[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim() : '';
 };
 
@@ -21,7 +34,7 @@ export function xmltvTime(value) {
   return utc - offset;
 }
 
-export const channelKey = name => String(name || '').toLowerCase()
+export const channelKey = name => scalarText(name).toLowerCase()
   .replace(/\b(uhd|fhd|hd|sd|4k|8k|hevc|h265|backup|\+1)\b/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
 export function m3uGuideUrls(text) {
@@ -37,18 +50,19 @@ export async function parseXmltv(stream, now = Date.now(), keep = null) {
   const decoder = new TextDecoder();
   let text = '', size = 0;
   const take = final => {
-    const cut = final ? text.length : Math.max(text.lastIndexOf('</programme>'), text.lastIndexOf('</channel>'));
-    if (cut < 0) {
+    const cut = final ? text.length : Math.max(endOf(text, '</programme>'), endOf(text, '</channel>'));
+    if (!cut && !final) {
       const start = Math.max(text.lastIndexOf('<programme'), text.lastIndexOf('<channel'));
       if (start > 0) text = text.slice(start);
+      if (start < 0 || text.length > MAX_PENDING) text = text.slice(-20);
       return;
     }
-    const done = final ? text : text.slice(0, cut + 12);
-    text = final ? '' : text.slice(cut + 12);
-    for (const [, attributes, body] of done.matchAll(/<channel\b([^>]*)>([\s\S]*?)<\/channel>/g)) {
+    const done = text.slice(0, cut);
+    text = text.slice(cut);
+    for (const [attributes, body] of elements(done, 'channel')) {
       const id = attr(attributes, 'id');
       if (!id) continue;
-      for (const [, name] of body.matchAll(/<display-name\b[^>]*>([\s\S]*?)<\/display-name>/g)) {
+      for (const [, name] of elements(body, 'display-name')) {
         const key = channelKey(plainText(name));
         if (!key) continue;
         names.set(key, id.toLowerCase());
@@ -56,7 +70,7 @@ export async function parseXmltv(stream, now = Date.now(), keep = null) {
       }
       if (keep?.ids.has(id.toLowerCase()) || keep?.names.has(channelKey(id))) wanted.add(id.toLowerCase());
     }
-    for (const [, attributes, body] of done.matchAll(/<programme\b([^>]*)>([\s\S]*?)<\/programme>/g)) {
+    for (const [attributes, body] of elements(done, 'programme')) {
       const start = xmltvTime(attr(attributes, 'start')), end = xmltvTime(attr(attributes, 'stop'));
       const channel = attr(attributes, 'channel')?.toLowerCase();
       if (!channel || !(end > from) || !(start < to) || !(end > start) || keep && !wanted.has(channel) && !keep.ids.has(channel)) continue;
@@ -85,7 +99,7 @@ export async function parseXmltv(stream, now = Date.now(), keep = null) {
     size += chunk.length;
     if (size > MAX_BYTES) throw Object.assign(new Error('The TV guide is too large.'), { status: 502 });
     text += decoder.decode(chunk, { stream: true });
-    if (text.length > 1_000_000) take(false);
+    if (text.length > MAX_PENDING) take(false);
   }
   text += decoder.decode();
   take(true);

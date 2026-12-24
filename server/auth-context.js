@@ -36,7 +36,7 @@ export function createAuthContext(store, { publicUrl }) {
       remoteRoomId: req.session?.remoteRoomId || null,
     };
   }
-  function startSession(req, res, user) {
+  function startSession(req, res, user, { profileId } = {}) {
     if (req.session) store.deleteSession(req.session.id);
     const token = randomToken();
     const current = store.findUserById(user.id);
@@ -44,6 +44,7 @@ export function createAuthContext(store, { publicUrl }) {
       throw httpError(403, "This account is unavailable.");
     req.session = store.createSession(user.id, token, {
       userAgent: req.headers["user-agent"],
+      profileId,
     });
     req.user = store.findUserById(user.id);
     res.cookie(SESSION_COOKIE, token, cookieOptions(req, publicUrl));
