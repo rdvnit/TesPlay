@@ -16,7 +16,7 @@ This update closes security problems found in a review of 0.3.0. Update when you
 - A damaged subtitle file no longer holds the server up for seconds.
 - Password sign-in stops for 15 minutes after 20 wrong tries for one name from one address, or 100 from one address. Behind a proxy or tunnel, set `TRUST_PROXY=1`; the start-up log warns when it looks forgotten.
 - Broken or oversized answers from a provider no longer stop the server or hold it up. A playlist with more than 15,000 parts is refused.
-- Lists of episodes from different shows, such as Continue Watching and Recently Released Episodes in a Plex library, show posters with the show, season, episode and title instead of bare numbers. Episodes elsewhere are named the same way.
+- Lists of episodes from different shows, such as Continue Watching and Recently Released Episodes in a Plex library, show posters with the show, season, episode and title instead of bare numbers. Saved episodes in My List are named the same way.
 - When Plex can't be reached for a moment, Home tries again instead of keeping bare library names until you open a new tab. The library tiles now show artwork.
 - Servers whose DNS returns made-up addresses in 198.18.0.0/15, as some VPN tools do, can't reach their sources. Turn that DNS option off for TesPlay.
 - The Docker images are pinned to exact versions of Node and cloudflared.

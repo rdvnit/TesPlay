@@ -5,7 +5,7 @@ import { RefreshCw } from 'lucide-react';
 import { Button, SegmentedControl } from './design/ui';
 import { ItemActions, LibraryTile, useLongPress } from './LibraryTile';
 import type { TileActions } from './LibraryTile';
-import { episodeLabel } from './home-rows';
+import { artTitle, episodeCaption, episodeLabel } from './home-rows';
 import { historyByDay, progressState, splitByKind } from './library-rows';
 import { itemKey } from './types';
 import type { Connection, Library, MediaItem } from './types';
@@ -49,8 +49,8 @@ export default function MyList({ view, library, connections, signedIn, actions, 
   const total = new Set([...library.favorites, ...watchlist].map(itemKey)).size;
   const saved = (items: MediaItem[]) => `${items.length} saved`;
   const notes = library.plexNotes?.map(note => <div className="tp-note" role="status" key={note}><p>{note}</p></div>);
-  const poster = (item: MediaItem) => <LibraryTile key={itemKey(item)} item={item} actions={actions} format="poster" src={item.poster} heading={item.title}
-    caption={[item.unavailable ? 'Not on your Plex server' : item.genres?.[0] || item.year, item.source].filter(Boolean).join(' · ')} />;
+  const poster = (item: MediaItem) => <LibraryTile key={itemKey(item)} item={item} actions={actions} format="poster" src={item.poster} heading={artTitle(item)}
+    caption={episodeCaption(item) || [item.unavailable ? 'Not on your Plex server' : item.genres?.[0] || item.year, item.source].filter(Boolean).join(' · ')} />;
   const wide = (item: MediaItem, art = true) => <LibraryTile key={itemKey(item)} item={item} actions={actions} src={item.backdrop || item.poster} art={art ? item.subtitle && item.type === 'episode' ? item.subtitle : item.title : undefined}
     heading={art ? undefined : item.title} caption={[item.type === 'episode' ? episodeLabel(item) || item.title : item.year, item.subtitle && item.type !== 'episode' ? item.subtitle : item.source].filter(Boolean).join(' · ')} progress={progress.get(itemKey(item))} />;
 
