@@ -32,6 +32,14 @@ Turkish and Dutch TV channels show logos from these collections. `server/channel
 - [picons](https://github.com/picons/picons), released under the GPL-3.0
 - [Exxen logo](https://commons.wikimedia.org/wiki/File:Exxen.png) on Wikimedia Commons
 
+## Source logos
+
+The logos in `src/assets/sources` show which service a source belongs to. They are trademarks of their owners, and TesPlay is not endorsed by or affiliated with any of them.
+
+- Channels DVR, Crunchyroll, Emby, Google Drive, Jellyfin, Plex, Silo and YouTube: [selfh.st icons](https://selfh.st/icons/), offered under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dark square behind the Plex logo is removed, because TesPlay draws its own.
+- Stremio: [Simple Icons](https://simpleicons.org), released under CC0 1.0, in Stremio's own purple with a white play symbol.
+- IPTV has no logo of its own and uses the TV symbol from [Lucide](https://lucide.dev), released under the ISC license.
+
 ## TMDB
 
 Discover uses the TMDB API for its lists (trending, top rated, genres, studios and film series), and films and series show its posters, backgrounds, logos and episode images. This product uses the TMDB API but is not endorsed or certified by TMDB. The owner supplies their own API key; see [TMDB's API terms](https://www.themoviedb.org/api-terms-of-use).

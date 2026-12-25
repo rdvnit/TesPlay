@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { Busy, Modal } from './components';
+import ConnectorLogo from './ConnectorLogo';
 import QrCode from './QrCode';
 import type { Connection } from './types';
 import './stremio.css';
@@ -76,7 +77,7 @@ export default function StremioConnectionDialog({ connection, preview, onClose, 
   }
   return <Modal title={activeId?'Your Stremio addons':'Connect Stremio'} onClose={onClose} className="stremio-dialog">
     {preview?<><p>Sign in to connect your Stremio account.</p><button className="button primary full" onClick={onSignIn}>Sign in to TesPlay</button></>:<>
-      {!settings?.linked&&!link&&<div className="stremio-welcome"><span className="service-mark stremio">S</span><h3>Your Stremio, ready to watch</h3><p>Sign in on Stremio and we’ll bring your addons here. Choose what you want to see, then watch with TesPlayer.</p></div>}
+      {!settings?.linked&&!link&&<div className="stremio-welcome"><ConnectorLogo type="stremio" className="large" /><h3>Your Stremio, ready to watch</h3><p>Sign in on Stremio and we’ll bring your addons here. Choose what you want to see, then watch with TesPlayer.</p></div>}
       {link?<div className="stremio-link">
         <QrCode value={link.url} label="Scan to sign in with Stremio"/>
         <p>Scan with your phone, or continue on this device. Sign in on Stremio’s page; this window connects automatically.</p>

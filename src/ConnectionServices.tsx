@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { services } from './catalog';
-import { YouTubeLogo } from './components';
+import ConnectorLogo from './ConnectorLogo';
 
 export default function ConnectionServices({ preview, onSignIn, onAdd, canUseLocal=true }: {
   preview: boolean;
@@ -13,12 +13,7 @@ export default function ConnectionServices({ preview, onSignIn, onAdd, canUseLoc
       {services.filter(service=>service.id!=='local'||canUseLocal).map((s) => (
         <article className="connection-card" key={s.id}>
           <div className="connection-card-top">
-            <div
-              className={`service-mark ${s.id}`}
-              style={{ color: s.color }}
-            >
-              {s.id === "youtube" ? <YouTubeLogo/> : s.letters}
-            </div>
+            <ConnectorLogo type={s.id} className="large" />
             <span className="type-label">
               {s.id === "crunchyroll"
                 ? "Unavailable in player"

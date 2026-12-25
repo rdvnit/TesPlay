@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { ArrowUpRight, Bookmark, Check, Info, Play, Plus, SlidersHorizontal } from 'lucide-react';
 import { api } from './api';
 import { Busy, Card, Empty, RefreshButton, cardFormat } from './components';
+import ConnectorLogo from './ConnectorLogo';
 import { services } from './catalog';
 import { itemKey } from './types';
 import type { Connection, Library, MediaItem } from './types';
@@ -268,7 +269,7 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
           const c = connections.find(c => c.type === s.id || (s.id === 'xtream' && c.type === 'm3u'));
           const state = s.id === 'crunchyroll' ? 'Unavailable' : c ? 'Connected' : s.id === 'youtube' ? 'Browse videos' : 'Connect';
           return <button type="button" key={s.id} className="tp-chip" aria-label={`${s.name}: ${state}`} onClick={() => s.id === 'crunchyroll' ? onUnavailable() : s.id === 'youtube' ? onNavigate('apps') : c ? onBrowse(c) : onConnect(s.id)}>
-            {s.name}{c ? <Check aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
+            <ConnectorLogo type={s.id} />{s.name}{c ? <Check aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
           </button>;
         })}</div>
       </section>

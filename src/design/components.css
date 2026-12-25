@@ -46,6 +46,7 @@
 .tp-chip { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-pill); background: var(--elev); color: var(--sub); font: var(--t-subhead); white-space: nowrap; text-decoration: none; cursor: pointer; }
 .tp-chip:hover { color: var(--ink); }
 .tp-chip.is-on, .tp-chip[aria-pressed="true"] { background: var(--elev-2); color: var(--ink); }
+.tp-chip .service-logo { --size: 26px; margin-left: -6px; }
 .tp-chip svg { width: 16px; height: 16px; }
 .tp-seg { display: flex; gap: 2px; padding: 5px; border-radius: var(--r-pill); background: var(--elev); }
 .tp-seg button, .tp-seg a { flex: 1; display: grid; place-items: center; height: 42px; padding: 0 16px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--sub); font: var(--t-subhead); transition: none; text-decoration: none; cursor: pointer; }
