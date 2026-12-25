@@ -2,6 +2,7 @@ import { plainText, scalarText, webUrl, mediaDate, mediaTime } from "./text.js";
 import { cleanName, isSeparatorName } from "./iptv-names.js";
 import { plexFacts } from "./media-facts.js";
 import { plexFileInfo, xtreamFileInfo, badges } from "./file-info.js";
+import { plexSkips } from "./skips.js";
 import { registerStremioRoutes } from './stremio.js';
 import { createItemLabel } from './playback-rules.js';
 import { createYouTubeResolver, youtubeOptions } from "./youtube.js";
@@ -1543,7 +1544,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         numeric(id);
         const token = plexToken(req, c);
         const container =
-          (await plexRequest(c, `/library/metadata/${id}`, token))
+          (await plexRequest(c, `/library/metadata/${id}?includeMarkers=1`, token))
             .MediaContainer || {};
         const meta = array(
           container.Metadata || container.Video || container.Track,
@@ -1646,6 +1647,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
           subtitles,
           provider: "plex",
           directPlay,
+          skips: plexSkips(meta),
           ...(plexBorrowed(req, c) ? {} : { resumeSeconds: Number(meta.viewOffset || 0) / 1000 }),
           audioTracks, selectedAudioTrackId: audioTrackId || audioTracks.find(x=>x.selected)?.id || audioTracks[0]?.id,
           ...(transcode

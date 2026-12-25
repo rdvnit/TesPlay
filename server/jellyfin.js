@@ -4,6 +4,7 @@ import { jellyfinFacts } from './media-facts.js';
 import { jellyfinFileInfo } from './file-info.js';
 import { providerError, validateRemoteUrl } from './media.js';
 import { httpError } from './security.js';
+import { chapterSkips, segmentSkips, withinTime } from './skips.js';
 
 const VERSION = '0.2.2';
 const jellyfinId = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -50,7 +51,7 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
   const base = url => String(url).replace(/\/+$/, '');
   const endpoint = (url, pathname, params) => {
     const u = new URL(base(url) + pathname);
-    if (params) for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') u.searchParams.set(k, String(v));
+    if (params) for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') for (const part of [v].flat()) u.searchParams.append(k, String(part));
     return u;
   };
   const deviceId = c => c.config.deviceId || createHash('sha256').update(`tesplay-${flavor}:${c.id}`).digest('hex').slice(0, 32);
@@ -60,9 +61,9 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
     ? { 'X-Emby-Authorization': authorization(device, token), ...(token ? { 'X-Emby-Token': token } : {}) }
     : { Authorization: authorization(device, token) };
   const siteOf = c => ({ url: c.config.url, privateHosts: c.privateHosts });
-  async function call({ url, privateHosts }, device, token, pathname, { method = 'GET', params, body, text = false } = {}) {
+  async function call({ url, privateHosts }, device, token, pathname, { method = 'GET', params, body, text = false, signal } = {}) {
     return fetchData(endpoint(url, pathname, params), {
-      method, text,
+      method, text, ...(signal ? { signal } : {}),
       headers: { Accept: 'application/json', ...authHeaders(device, token), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
       allowedPrivateHosts: privateHosts,
@@ -316,7 +317,8 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
     },
     async playback(req, c, query) {
       const value = id(query.itemId);
-      const x = await lookup(req, c, value, 'MediaSources,MediaStreams');
+      const segments = emby ? null : withinTime(signal => request(req, c, `/MediaSegments/${value}`, { params: { includeSegmentTypes: ['Intro', 'Outro'] }, user: false, signal }));
+      const x = await lookup(req, c, value, emby ? 'MediaSources,MediaStreams,Chapters' : 'MediaSources,MediaStreams');
       if (x.Type === 'Series') throw providerError('Select an episode before playing.');
       const qualityId = String(query.qualityId || 'auto');
       const cap = qualities[qualityId];
@@ -352,7 +354,9 @@ export function createJellyfin(app, { fetchData, art, itemBase, permitted, ensur
         url: media.register(req, c, { url: endpoint(c.config.url, `/Videos/${value}/${source.Id}/Subtitles/${s.Index}${emby ? '' : '/0'}/Stream.vtt`).toString(),
           headers, allowedPrivateHosts: c.privateHosts, kind: 'subtitle' }),
       }));
+      const duration = Number(source.RunTimeTicks || x.RunTimeTicks) / ticks;
       return {
+        skips: emby ? chapterSkips(x.Chapters, duration) : segmentSkips(await segments, duration),
         url: media.register(req, c, { url: url.toString(), headers, allowedPrivateHosts: c.privateHosts, kind: direct ? 'video' : 'hls' }),
         type: direct ? 'video' : 'hls', provider: flavor, subtitles, directPlay, audioTracks: tracks, selectedAudioTrackId,
         ...(c.shared ? {} : { resumeSeconds: Math.max(0, Number(x.UserData?.PlaybackPositionTicks || 0) / ticks) }),

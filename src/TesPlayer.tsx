@@ -15,7 +15,7 @@ import { createTesPlayerEngine, loadSubtitleResource, parseSubtitles, activeCues
 import { subtitleFileLanguage, subtitleText } from '../shared/subtitle-text.js';
 import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
 import type { PlayerEngine, PlayerSnapshot, PlayerCommand, PlayerSubtitleCue } from '@canvas-stream-player/contracts';
-import type { MediaItem, Playback, PlayerPreferences } from './types';
+import type { MediaItem, Playback, PlayerPreferences, SkipSegment } from './types';
 import { defaultPlayerPreferences, preferredSubtitleTrack } from './player-preferences';
 import { createTesPlayAdapter, TesPlaySourceError } from './tesplayer-adapter';
 import {startPlexPlaybackHeartbeat} from './plex-playback-heartbeat';
@@ -29,12 +29,14 @@ import Seeker from './Seeker';
 import { EmbeddedSubtitles, type EmbeddedCueStore } from './matroska-subtitles';
 import { clampSubtitleDelay, subtitleBackgroundNames, subtitleColorNames, subtitleDelayLabel, subtitleSizeNames, subtitleStyle, SUBTITLE_DELAY_STEP } from './subtitle-display';
 import { SUBTITLE_BACKGROUNDS, SUBTITLE_COLORS, SUBTITLE_SIZES } from './screen-preferences';
+import { activeSkip, beforeCredits } from './skip-segments';
 
 const INITIAL_MESSAGE = 'Press play to begin';
 const STEADY_SECONDS = 15;
 if (typeof requestIdleCallback === 'function') requestIdleCallback(() => void warmPlayer()); else setTimeout(() => void warmPlayer(), 200);
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const SERVER_FIXABLE = ['DECODE_FAILED', 'CODEC_UNSUPPORTED'];
+const SKIP_LABELS = { intro: 'Skip Intro', credits: 'Skip credits', sponsor: 'Skip sponsor' };
 const CODEC_NAMES: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', dts: 'DTS' };
 export default function TesPlayer({ playback, item, resume, plexCompatibility, canTranscode, onCompatibilityChange, onRetry, autoRetries = 0, onServerRoute, getAudioContext, autoStart, onProgress, onEnded, onPlaying, onError, onRemoteState, previous, next, onNavigate, remoteOnly = false, onClose, onEpisodes, children }: {
   playback: Playback; item: MediaItem; resume: number; plexCompatibility: boolean; canTranscode: boolean; onCompatibilityChange:(value:boolean)=>void;
@@ -122,6 +124,9 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
   const embeddedNow = useRef<{ store: EmbeddedCueStore | null; track: number | null }>({ store: null, track: null }); embeddedNow.current = { store: embedded, track: embeddedTrack };
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), heldRate = useRef<number | null>(null), lastHold = useRef(0);
   const [holding, setHolding] = useState(false);
+  const skipped = useRef(new Set<string>()), skipFocused = useRef(false), skipNoteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [skipNote, setSkipNote] = useState(false);
+  useEffect(() => () => clearTimeout(skipNoteTimer.current), []);
   const surface=useRef<HTMLDivElement>(null);
   const [fullscreen,setFullscreen]=useState(false),[immersive,setImmersive]=useState(false),[pasteCaptions,setPasteCaptions]=useState(false),[captionText,setCaptionText]=useState('');
   const [,setStatsTick]=useState(0),[screenProfile,setScreenProfile]=useState('');
@@ -475,7 +480,24 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
   const playingNow = snapshot?.phase === 'playing', seekingNow = snapshot?.phase === 'seeking' && !audioUnlockRequired;
   const total = snapshot?.durationSeconds || end, shown = scrub ?? position;
   const remaining = Math.max(0, total - shown);
-  const nextPill = !!next && !!onNavigate && !isLive && total > 0 && snapshot?.phase !== 'ended' && remaining <= Math.min(60, total / 10);
+  const skips: SkipSegment[] = [...(playback.skips ?? [])];
+  const skippable = !!snapshot && !['idle', 'loading', 'ended', 'stopped', 'error'].includes(snapshot.phase) && !isLive && !remoteOnly && !nativeUrl && !failed && !audioUnlockRequired;
+  const skipNow = skippable ? activeSkip(skips, shown, screen, { duration: total, hasNext: !!next && !!onNavigate, skipped: skipped.current }) : null;
+  const skipButton = skipNow && !skipNow.auto && !panel ? skipNow : null;
+  useEffect(() => {
+    if (!skipNow?.auto || !playingNow || scrub !== null) return;
+    skipped.current.add(skipNow.key);
+    seek(skipNow.to);
+    setSkipNote(true);
+    clearTimeout(skipNoteTimer.current); skipNoteTimer.current = setTimeout(() => setSkipNote(false), 2000);
+  }, [skipNow?.auto, skipNow?.key, playingNow, scrub]);
+  useEffect(() => {
+    if (skipButton || !skipFocused.current) return;
+    skipFocused.current = false;
+    if (!panel) surface.current?.focus({ preventScroll: true });
+  }, [skipButton?.key, panel]);
+  const nextPill = !skipNow && !beforeCredits(skips, shown, screen) && !!next && !!onNavigate && !isLive && total > 0 && snapshot?.phase !== 'ended' && remaining <= Math.min(60, total / 10);
+  const nextName = item.type === 'episode' ? 'Next episode' : 'Next video';
   const line = itemLine(item), carLine = mediaLine(item);
   const rateNow = snapshot?.playbackRate || 1;
   const carSkip = (direction: 1 | -1, seconds: number = screen.skipSeconds) => {
@@ -533,7 +555,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
   const ico = (icon?: ReactNode) => icon && <span className="ps-ico" aria-hidden="true">{icon}</span>;
   const go = (key: string, label: string, value: string, open: () => void, disabled = false, icon?: ReactNode) => <button key={key} type="button" className="ps-row" disabled={disabled} onClick={open}>{ico(icon)}<span className="ps-lbl">{label}</span>{value && <span className="ps-val">{value}</span>}<ChevronRight className="ps-chev" aria-hidden="true" /></button>;
   const toggleRow = (label: string, checked: boolean, change: (value: boolean) => void, icon?: ReactNode) => <div className="ps-row">{ico(icon)}<span className="ps-lbl">{label}</span><Switch label={label} checked={checked} onChange={change} /></div>;
-  return <div ref={surface} className={`tesplayer sutro-player ${immersive?'immersive':''} ${!remoteOnly&&showControls?'controls-visible':''}`} aria-label="TesPlayer" data-fallback={fallback ?? undefined} onPointerMove={remoteOnly?undefined:reveal} onMouseDown={remoteOnly?undefined:event=>{if(event.target instanceof Element&&event.target.closest('button'))event.preventDefault();}} onKeyDownCapture={remoteOnly?undefined:reveal} onKeyDown={(event) => {
+  return <div ref={surface} className={`tesplayer sutro-player ${immersive?'immersive':''} ${!remoteOnly&&showControls?'controls-visible':''} ${skipButton?'has-skip':''}`} aria-label="TesPlayer" data-fallback={fallback ?? undefined} onPointerMove={remoteOnly?undefined:reveal} onMouseDown={remoteOnly?undefined:event=>{if(event.target instanceof Element&&event.target.closest('button'))event.preventDefault();}} onKeyDownCapture={remoteOnly?undefined:reveal} onKeyDown={(event) => {
     if(remoteOnly)return;
     if (!(event.target instanceof HTMLElement) || event.target.closest('input, select, button')) return;
     if(event.key.toLowerCase()==='f'){event.preventDefault();toggleFullscreen();}
@@ -555,6 +577,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
       {!remoteOnly&&!nativeUrl&&<div className="tesplayer-touch-zones"><div aria-hidden="true" onPointerDown={e=>hold(e.button)} onPointerCancel={releaseHold} onPointerLeave={releaseHold} onPointerUp={e=>tap('left',e.pointerType)} onDoubleClick={()=>{if(performance.now()-lastTouchSeek.current>500)skip('left');}}/><div aria-hidden="true" onPointerDown={e=>hold(e.button)} onPointerCancel={releaseHold} onPointerLeave={releaseHold} onPointerUp={e=>tap('right',e.pointerType)} onDoubleClick={()=>{if(performance.now()-lastTouchSeek.current>500)skip('right');}}/></div>}
       {seekFeedback&&<div key={seekFeedback.key} className={`seek-feedback ${seekFeedback.side}`} role="status">{seekFeedback.side==='right'?<><ChevronRight/><ChevronRight/><ChevronRight/></>:<><ChevronLeft/><ChevronLeft/><ChevronLeft/></>}<span>{seekFeedback.seconds} seconds</span></div>}
       {holding && <div className="pl-hold glass" role="status"><FastForward aria-hidden="true" />2×</div>}
+      {skipNote && !holding && <div className="pl-hold glass" role="status"><FastForward aria-hidden="true" />Skipped sponsor</div>}
       {nativeUrl ? null : remoteOnly ? ((busy || audioUnlockRequired || failed || snapshot?.phase==='paused')&&<div className="tesplayer-overlay">
         {busy?<LoaderCircle className="spin" size={32}/>:audioUnlockRequired?<button className="button primary" onClick={()=>void toggle()}>Enable sound</button>:null}
         <span role="status">{busy?message:audioUnlockRequired?'Tap once to enable picture and sound. Then use your phone.':failed?'Choose another title on your phone.':'Paused · Use your phone to resume.'}</span>
@@ -564,6 +587,8 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
         <div className="zs-hd"><button type="button" className="zs-x" aria-label="Close playback stats" onClick={() => setScreen({ showStats: false })}><i><X aria-hidden="true" /></i></button><h2>Playback stats</h2><span aria-hidden="true" /></div>
         <div className="zs-group"><dl className="st-list">{stats.map(([label, value]) => <div className="st-row" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>
       </section>}
+      {skipButton && <div className="pl-skip-now pl-dark tp"><button type="button" className="pl-b wide glass" aria-label={skipButton.action === 'next' ? `Next: ${next!.title}` : undefined} onFocus={() => { skipFocused.current = true; }} onBlur={() => { skipFocused.current = false; }}
+        onClick={() => { if (skipButton.action === 'next') onNavigate!(next!); else seek(skipButton.to); }}>{skipButton.action === 'next' ? <><SkipForward aria-hidden="true" />{nextName}</> : <><FastForward aria-hidden="true" />{SKIP_LABELS[skipButton.kind]}</>}</button></div>}
       {!remoteOnly && <div className="pl-ui pl-dark tp" onFocusCapture={reveal}>
         <div className="tp-scrim-top" aria-hidden="true" /><div className="tp-scrim-bottom" aria-hidden="true" />
         <div className="pl-top">
@@ -589,7 +614,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
             <div className="pl-row">
               <div className="pl-title"><b>{artTitle(item)}</b>{line && <span>{line}</span>}</div>
               <div className="pl-ctrls">
-                {nextPill && <button type="button" className="pl-b wide glass" aria-label={`Next: ${next!.title}`} onClick={() => onNavigate!(next!)}><SkipForward aria-hidden="true" />{item.type === 'episode' ? 'Next episode' : 'Next video'}</button>}
+                {nextPill && <button type="button" className="pl-b wide glass" aria-label={`Next: ${next!.title}`} onClick={() => onNavigate!(next!)}><SkipForward aria-hidden="true" />{nextName}</button>}
                 <button type="button" className={`pl-b glass ${panel === 'av' || panel === 'online' ? 'is-on' : ''}`} aria-label="Audio and subtitles" title="Audio and subtitles" aria-expanded={panel === 'av' || panel === 'online'} disabled={!snapshot} onClick={() => togglePanel('av')}><MessageSquareText aria-hidden="true" /></button>
                 <button type="button" className={`pl-b glass ${panel && panel !== 'av' && panel !== 'online' ? 'is-on' : ''}`} aria-label="Settings: quality, speed, audio, subtitles" title="Settings" aria-expanded={!!panel && panel !== 'av' && panel !== 'online'} onClick={() => togglePanel('more')}><Ellipsis aria-hidden="true" /></button>
               </div>

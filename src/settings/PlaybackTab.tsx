@@ -90,10 +90,11 @@ export default function PlaybackTab({ auth, preferences, preferencesBusy, prefer
       <SwitchRow title="Show playback stats" checked={local.showStats} onChange={toggle('showStats')} />
       <SwitchRow title="Show in car audio controls" sub="Title, artwork, play, pause, next and previous in the car’s media player" checked={local.carAudioControls} onChange={toggle('carAudioControls')} />
     </Group>
-    <Group title="Player controls" foot="The skip length also applies to the skip buttons and the arrow keys.">
+    <Group title="Player controls" foot="The skip length also applies to the back and forward buttons and the arrow keys.">
       <SelectRow title="Double-tap skips" value={String(local.skipSeconds)} options={SKIP_SECONDS.map(value => [String(value), `${value} seconds`] as const)}
         onChange={value => updateLocal({ skipSeconds: Number(value) as ScreenPreferences['skipSeconds'] })} />
       <SwitchRow title="Hold to speed up" sub="Hold the picture to play at 2×, let go for normal speed" checked={local.holdToSpeedUp} onChange={toggle('holdToSpeedUp')} />
+      <SwitchRow title="Show skip buttons" sub="Skip Intro, and the next episode at the credits, from Plex, Jellyfin and Emby" checked={local.showSkipButtons} onChange={toggle('showSkipButtons')} />
     </Group>
     <Group title="Subtitle size and style">
       <div className="st-caption-sample" style={subtitleStyle(local)} aria-hidden="true"><span>This is how subtitles look</span></div>
