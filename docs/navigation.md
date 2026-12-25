@@ -12,6 +12,8 @@ Your profile picture opens **Who's watching?**, where you switch, add or edit pr
 
 ## Settings
 
+![Settings with ten pages in four groups](screenshots/settings.webp)
+
 | Group | Page | What is there |
 | --- | --- | --- |
 | Watching | Playback | Quality, Direct Play, next episode, player controls and who prepares the video |

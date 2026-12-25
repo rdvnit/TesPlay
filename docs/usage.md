@@ -47,9 +47,17 @@ Live TV has a list, a grid and a guide. In the list, choosing a channel plays it
 
 The guide comes from the playlist, from Xtream or from an XMLTV address you add to the source, and refreshes every six hours. A clock marks channels with catch-up: choose a past programme to play it from the start. Choose one that has not started to get a reminder on that browser.
 
+Channels from an IPTV list get a logo that matches their name, country and guide ID, on a tile in a matching colour. TesPlay saves the logos on your server and checks for changes every week. A channel without a clear match keeps the logo from your list.
+
+![Live TV channels as a grid of logo tiles](screenshots/live-grid.webp)
+
 ## Profiles and parental controls
 
-**Who's watching?** opens once per visit when there are two or more profiles. Under **Edit**, a profile can be a kids profile, have a film age limit, hide adult content or be locked. A household code of 4 to 8 digits protects these settings. A kids profile sees only rated films and series, so IPTV titles without a rating stay hidden.
+**Who's watching?** opens once per visit when there are two or more profiles. Under **Edit**, a profile can be a kids profile, have a film age limit, hide adult content or be locked. A household code of 4 to 8 digits protects these settings. A kids profile sees only rated films and series, so IPTV titles without a rating stay hidden, and a source that gives no age rating can't play films and series there. The same limits apply to titles that are saved, queued or sent from a phone.
+
+Signing in opens the first profile without a lock. If every profile is locked, TesPlay asks who is watching and wants the household code, also on a car screen signed in with a QR code. Connecting a phone to a screen on a locked profile asks for the code too, unless you scan or type the code shown on that screen.
+
+![A locked profile asking for the household code](screenshots/household-code.webp)
 
 ## Google sign-in on a screen
 
@@ -68,6 +76,8 @@ In the player, Settings holds quality, audio, subtitles, speed (0.5× to 2×) an
 
 Subtitles can come from the source, from an `.srt` or `.vtt` file, or from an OpenSubtitles search when the owner has added an API key. OpenSubtitles allows five downloads a day without an account. Move the timing earlier or later in the player or on the phone remote if they do not match the sound.
 
+YouTube videos have their own subtitles instead: see [Watching YouTube](#watching-youtube).
+
 Available tracks depend on the source. Plex, Jellyfin, Emby and Silo list their audio and subtitles before playback. **Direct Play only** is on by default, so the original file plays unchanged; turn it off in **Settings → Playback** to let the media server convert or lower the quality. Direct files list the audio tracks they contain; HLS lists the audio, subtitles and qualities it advertises. Unsupported/absent tracks are not manufactured.
 
 Account creation includes **Playback defaults** for audio language, subtitles and quality. Change them later for the selected profile: quality under **Settings → Playback**, languages under **Settings → Subtitles and audio**. Direct playback applies these defaults, and the title page preselects the matching available options. A title's selections take priority. Missing languages fall back to the source's audio or no subtitles; unavailable HLS resolutions use the nearest supported quality, and direct files retain their original resolution. Existing profiles keep their subtitle preferences while audio and quality begin at Automatic / Auto.
@@ -75,3 +85,45 @@ Account creation includes **Playback defaults** for audio language, subtitles an
 **My List → Plex Watchlist** reflects the connected Plex account; the plus button continues to manage your separate TesPlay list. **History** includes recent Plex viewing and resume positions. Opening a Plex title reads its current watch time, while TesPlay sends playback/pause/stop checkpoints back to Plex. Use the matching **Plex Home profile** for each TesPlay profile. Failed synchronization keeps local progress and shows a message. History synchronization is limited to the latest 200 titles per library, and cloud Watchlist preview to 60 entries per content kind; larger Watchlists remain paginated in Plex library browsing.
 
 **Settings → Home and Live TV → Hide YouTube Reels / Shorts** applies across Home, YouTube, search, saved lists, history and phone browsing. It is saved to your account and shared across profiles and browsers. YouTube videos with known duration up to three minutes are hidden, including ordinary short uploads; explicitly marked Shorts are also hidden, while videos with unknown duration may remain visible. Hidden saved items are retained and return when you turn the setting off. Automatic queue navigation skips hidden videos without interrupting current playback. An existing browser choice is imported once when the account has no saved choice.
+
+## Skip buttons
+
+![The Skip Intro button over an episode](screenshots/skip-intro.webp)
+
+**Skip Intro** and **Skip credits** appear when your Plex, Jellyfin, Emby or Silo server has marked those parts of a title. When the credits run to the end and there is a next episode, the button says **Next episode**. TesPlay does not look for intros itself, so a title without marks shows no button. Jellyfin needs version 10.10 or later with media segments.
+
+The buttons are on by default. Turn them off per screen with **Settings → Playback → Show skip buttons**.
+
+## Watching YouTube
+
+### Skip sponsors
+
+![The Skip sponsor button over a YouTube video](screenshots/skip-sponsors.webp)
+
+**Settings → Playback → Skip sponsors on YouTube** can show a skip button at paid promotions and creators' own plugs, or skip them by itself. It is off until you choose one, and is saved per screen. The parts come from [SponsorBlock](https://sponsor.ajay.app), a community project, so not every video has them. SponsorBlock is not told who is watching or exactly which video.
+
+### Subtitles
+
+![YouTube's own subtitles in the player](screenshots/youtube-subtitles.webp)
+
+Open the player's **Subtitles** panel to choose from the subtitles YouTube has for the video. Automatic captions and translations are labelled. YouTube sometimes refuses a translation, and the panel then says **YouTube did not send these**. Livestreams have no subtitles.
+
+## Linked screens
+
+![The Linked screens panel with another screen watching along](screenshots/linked-screens.webp)
+
+Watch the same video on several screens at once, for example the front and rear screen, an iPad and a phone:
+
+1. Sign in to the same account on each screen.
+2. Start a video, open the player's menu, choose **Linked screens** and turn on **Share this video**.
+3. Tap **Join** on the other screen, or **Ask to join** on yours.
+
+Up to eight screens can join. Play, pause, skip and speed work for everyone. Sound, subtitles and quality stay separate.
+
+- While you share, every profile on your account without limits sees the title, even if your own profile has a code. A profile with limits only sees and joins titles it may watch.
+- Live TV opens the same channel but not at the same second, and every screen uses its own stream from your IPTV provider.
+- A screen that plays through the server can be a few seconds behind.
+
+## Steering wheel controls
+
+The car's next and previous buttons change the episode or queue item. When there is no next title, they skip forward or back by the length you set for double-tap skips. **Show in car audio controls** in the player's menu must be on, which it is by default. TesPlay uses the browser's standard media buttons, and whether the steering wheel sends them depends on the car's software. This has not been confirmed in a car yet.

@@ -25,7 +25,7 @@
 
 ![TesPlay home with a large featured title and rows of demo films](docs/screenshots/home.webp)
 
-**New in 0.3.0:** a new interface, Jellyfin, Emby, Silo and Channels DVR, a full TV guide with catch-up, and server-side conversion. See the [changelog](CHANGELOG.md#030-2026-12-24).
+**New:** [skip buttons](docs/usage.md#skip-buttons), [linked screens](docs/usage.md#linked-screens), [YouTube's own subtitles and sponsor skipping](docs/usage.md#watching-youtube), channel logos for IPTV lists from every country and [a new Settings layout](docs/navigation.md#settings). See [what's new](#whats-new) and the [changelog](CHANGELOG.md#unreleased).
 
 > **Try it out on your Tesla screen:** [set up your own instance](#quick-start), open its HTTPS address in your Tesla browser, and sign in with your phone. Use TesPlay only while safely parked, with the vehicle in Park.
 
@@ -64,6 +64,24 @@ Run on Node.js with SQLite or use Docker Compose on a Mac, Linux host or 64-bit 
 
 </details>
 
+## What's new
+
+| Skip the intro | Watch together |
+| :--- | :--- |
+| ![The Skip Intro button over an episode](docs/screenshots/skip-intro.webp) | ![The Linked screens panel with another screen watching along](docs/screenshots/linked-screens.webp) |
+| **Skip Intro**, **Skip credits** and **Next episode**, when your media server has marked them. [How it works](docs/usage.md#skip-buttons) | **Linked screens** play the same video in step on the front and rear screen, an iPad or a phone. [How it works](docs/usage.md#linked-screens) |
+| **YouTube's own subtitles** | **Skip sponsors on YouTube** |
+| ![YouTube's own subtitles in the player](docs/screenshots/youtube-subtitles.webp) | ![The Skip sponsor button over a YouTube video](docs/screenshots/skip-sponsors.webp) |
+| The video's subtitles, automatic captions and translations. [How it works](docs/usage.md#subtitles) | A skip button or automatic skipping, off until you turn it on. [How it works](docs/usage.md#skip-sponsors) |
+
+### Settings, sorted
+
+![Settings with ten pages in four groups](docs/screenshots/settings.webp)
+
+Settings now has ten pages in four groups, so each option sits with the ones it belongs to. See [where everything is](docs/navigation.md#settings).
+
+Also new: the car's next and previous buttons, daily yt-dlp updates in Docker, and logos for IPTV channels from every country and for each source.
+
 ## Screenshots
 
 ### Title details
@@ -99,7 +117,7 @@ Run on Node.js with SQLite or use Docker Compose on a Mac, Linux host or 64-bit 
 
 **Sources in Settings**
 
-![Settings with the connected sources and a QR code for adding one from a phone](docs/screenshots/connections.webp)
+![Settings with the connected sources, each with its own logo](docs/screenshots/connections.webp)
 
 **On your phone**
 
@@ -272,7 +290,7 @@ docker compose --profile youtube --profile tunnel up -d --build
 
 The resolver runs privately on the Compose network and does not publish a host port. Browsing still needs your own YouTube Data API key or Google OAuth client. OAuth enables channel subscriptions and playlists. The YouTube page can also show your Home suggestions after a separate phone sign-in; that route is unofficial and can stop working. YouTube watch history is not imported.
 
-For a native install, install [yt-dlp with its default extras](https://github.com/yt-dlp/yt-dlp#installation), set `YOUTUBE_ENABLED=true` in `.env` and restart the server. Set `YT_DLP_PATH` if needed. The Docker resolver version is pinned through `YT_DLP_VERSION` in `.env.example`; upstream changes can require updating it. Restricted or unresolved videos may fail.
+For a native install, install [yt-dlp with its default extras](https://github.com/yt-dlp/yt-dlp#installation), set `YOUTUBE_ENABLED=true` in `.env` and restart the server. Set `YT_DLP_PATH` if needed. The Docker resolver starts with the version in `YT_DLP_VERSION` and [updates yt-dlp by itself](docs/deployment.md#environment-settings) once a day after testing it. Restricted or unresolved videos may fail.
 
 Google Drive and YouTube OAuth require your own Google web client, the relevant enabled API and exact redirect URIs: `https://media.example.com/api/drive/callback` and `https://media.example.com/api/youtube/callback`. Configure clients in **Settings → Sources** or through the installation-level `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. See [Google OAuth setup](docs/deployment.md#google-drive-oauth).
 

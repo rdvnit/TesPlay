@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-This update adds skip buttons, linked screens and YouTube's own subtitles, and closes security problems found in a review of 0.3.0. Update when you can.
+This update adds skip buttons, linked screens and YouTube's own subtitles, and closes security problems found in a review of 0.3.0. Update when you can. The [user guide](docs/usage.md) shows the new features with screenshots.
 
 ### New
 
