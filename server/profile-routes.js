@@ -30,7 +30,7 @@ export function createProfileGuard(store) {
   const active = (req) => req.session?.profileId ? store.parentalOf(req.session.profileId) : null;
   function checkCode(req, code, { required = true } = {}) {
     const stored = store.userSetting(req.user.id, CODE_KEY);
-    if (!stored) { if (required) throw httpError(400, "Set a household code first, in Settings → Accounts → Profiles."); return; }
+    if (!stored) { if (required) throw httpError(400, "Set a household code first, in Settings → Profiles."); return; }
     if (code === undefined || code === null || code === "") throw Object.assign(httpError(403, "This needs the household code."), { code: "household_code" });
     const now = Date.now(), entry = misses.get(req.user.id);
     if (entry && entry.count >= 5 && now - entry.at < 60_000) throw httpError(429, "Too many wrong codes. Try again in a minute.");

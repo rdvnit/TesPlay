@@ -255,7 +255,7 @@ export default function Player({
                   <Button variant="primary" onClick={() => passengerChoice(false)}><Play aria-hidden="true" />Play for passengers</Button>
                   <Button onClick={() => passengerChoice(true)}><Pause aria-hidden="true" />Pause until parked</Button>
                 </div>
-                <p className="zs-small">Turn this reminder on or off any time in Settings › Playback › Show passenger reminder</p>
+                <p className="zs-small">Turn this reminder on or off any time in Settings › Screen and car › Show passenger reminder</p>
               </div>
             </section>
           </div>}

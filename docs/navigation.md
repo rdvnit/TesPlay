@@ -8,20 +8,26 @@ Home mixes previews from your connected sources. Movies, Series and Live TV can 
 
 ## Profiles
 
-Your profile picture opens **Who's watching?**, where you switch, add or edit profiles and open Settings. To skip that screen when TesPlay starts, choose a profile under **Settings › Accounts › Start-up profile**. It applies to that screen only.
+Your profile picture opens **Who's watching?**, where you switch, add or edit profiles and open Settings. To skip that screen when TesPlay starts, choose a profile under **Settings › Profiles › Start-up profile**. It applies to that screen only.
 
 ## Settings
 
-| Section | What is there |
-| --- | --- |
-| Playback | Playback route, Direct Play, interface size, quality, player controls, subtitle style, passenger reminder and languages |
-| Accounts | Profiles, watch history, phone pairing, fullscreen, sign-out, household members, Google sign-in, passwords and signed-in screens |
-| Sources | Add, edit, refresh, test and remove sources |
-| Server (owner only) | Conversion, hardware acceleration, Free TV, and the TMDB and OpenSubtitles keys |
+| Group | Page | What is there |
+| --- | --- | --- |
+| Watching | Playback | Quality, Direct Play, next episode, player controls and who prepares the video |
+| Watching | Subtitles and audio | Preferred languages and how subtitles look |
+| Watching | Screen and car | Interface size, fullscreen, screen type, car audio controls and the passenger reminder |
+| Your library | Sources | Browse, test, edit, refresh, remove and add sources; Free TV for the owner |
+| Your library | Home and Live TV | Customize Home, order or hide live channels and categories, hide YouTube Shorts |
+| You | Profiles | Add, edit and switch profiles, age limits and locks, household code, start-up profile and watch history |
+| You | Account and devices | Password, Google sign-in, phone remote, signed-in screens and sign-out |
+| Server (owner only) | Household accounts | People, what each one may see, and forgotten passwords |
+| Server (owner only) | Video conversion | What the server may convert, limits, hardware acceleration and what is running now |
+| Server (owner only) | Online services | The TMDB and OpenSubtitles keys |
 
 ## Phone remote
 
-Pair from **Settings › Accounts › Pair a phone** and scan the code. The phone can browse the library, manage the queue and control playback. Phone and screen must reach the same installation. Phones signed in to the same account can reconnect to an available screen; guest phones pair again.
+Pair from **Settings › Account and devices › Pair a phone** and scan the code. The phone can browse the library, manage the queue and control playback. Phone and screen must reach the same installation. Phones signed in to the same account can reconnect to an available screen; guest phones pair again.
 
 See the [user guide](usage.md) for QR sign-in and rear-screen behavior.
 

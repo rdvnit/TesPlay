@@ -3,36 +3,29 @@ import { Plus, Save, ChevronDown, Trash2 } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { Busy, Modal } from './components';
 import ConnectorLogo from './ConnectorLogo';
-import { Group, LinkRow, MiniButton, SwitchRow } from './settings/rows';
+import { Group, LinkRow, MiniButton, Row, SwitchRow } from './settings/rows';
+import GoogleLinkDialog from './GoogleLinkDialog';
+import type { GoogleLink } from './GoogleLinkDialog';
 import type { Connection, Grant } from './types';
 import PlaybackDefaultsFields from './PlaybackDefaultsFields';
 import { defaultPlayerPreferences } from './player-preferences';
 type Account={id:string;name:string;email:string|null;username:string;role:'owner'|'member';disabled:boolean;homeNetwork:boolean;grants:Grant[]};
 const kinds:Record<string,string[]>={jellyfin:['movie','series'],emby:['movie','series'],silo:['movie','series'],channels:['live','series','movie'],stremio:['movie','series'],plex:['movie','series','audio'],xtream:['movie','series','live'],m3u:['live'],youtube:['video'],drive:['video','audio'],local:['video','audio']};
 const labels:Record<string,string>={movie:'Movies',series:'TV shows',live:'Live TV',video:'Videos',audio:'Music & audio'};
-type GoogleLink={accountId:string;email:string;linkedAt:string};
 const avatarColors=['#c2410c','#2563c9','#1d7a52','#7c3aed','#b45309','#be185d'];
-export default function Accounts({connections,onToast,googleSignIn,onLinks}:{connections:Connection[];onToast:(s:string)=>void;googleSignIn:boolean;onLinks?:(links:GoogleLink[])=>void}) {
+export default function Accounts({connections,onToast,googleSignIn}:{connections:Connection[];onToast:(s:string)=>void;googleSignIn:boolean}) {
   const [accounts,setAccounts]=useState<Account[]>([]),[busy,setBusy]=useState(true),[error,setError]=useState('');
   const [playbackDefaults,setPlaybackDefaults]=useState(defaultPlayerPreferences);
   const [editing,setEditing]=useState<Account|'new'|null>(null),[name,setName]=useState(''),[username,setUsername]=useState(''),[password,setPassword]=useState(''),[grants,setGrants]=useState<Grant[]>([]),[homeNetwork,setHomeNetwork]=useState(false),[saving,setSaving]=useState(false);
   const [expanded,setExpanded]=useState<string|null>(null),[confirmation,setConfirmation]=useState<{account:Account;action:'toggle'|'delete'}|null>(null);
   const [options,setOptions]=useState<Record<string,{id:string;name:string}[]>>({});
-  const [links,setLinks]=useState<GoogleLink[]>([]),[linking,setLinking]=useState<Account|null>(null),[linkEmail,setLinkEmail]=useState('');
+  const [links,setLinks]=useState<GoogleLink[]>([]),[linking,setLinking]=useState<Account|null>(null);
   const reload=async()=>{const r=await api<{accounts:Account[]}>('/accounts');setAccounts(r.accounts);};
-  const showLinks=(value:GoogleLink[])=>{setLinks(value);onLinks?.(value);};
+  const linkOf=(account:Account)=>links.find(l=>l.accountId===account.id);
   useEffect(()=>{
     void reload().catch(e=>setError(errorMessage(e))).finally(()=>setBusy(false));
-    void api<{links:GoogleLink[]}>('/accounts/google-links').then(r=>showLinks(r.links)).catch(()=>{});
+    void api<{links:GoogleLink[]}>('/accounts/google-links').then(r=>setLinks(r.links)).catch(()=>{});
   },[]);
-  async function changeLink(account:Account,email:string|null){
-    setSaving(true);setError('');
-    try{
-      const r=await api<{links:GoogleLink[]}>(`/accounts/${account.id}/google-link`,email===null?{}:{email},email===null?'DELETE':'PUT');
-      showLinks(r.links);setLinking(null);setLinkEmail('');
-      onToast(email===null?`Google unlinked from ${account.name}.`:`${email} can now sign in as ${account.name}.`);
-    }catch(e){setError(errorMessage(e));}finally{setSaving(false);}
-  }
   useEffect(()=>{
     if(!editing)return;
     const controller=new AbortController();
@@ -59,30 +52,17 @@ export default function Accounts({connections,onToast,googleSignIn,onLinks}:{con
     } catch(e) {setError(errorMessage(e));} finally {setSaving(false);}
   };
   return <>
-    {busy?<Busy label="Loading accounts…"/>:<Group title="Household" foot={googleSignIn?'Linked Google accounts can sign in by scanning the code on the car.':'Google sign-in isn’t set up on this server. Links you add here start working once it is.'}>
+    {busy?<Busy label="Loading accounts…"/>:<Group title="People" foot="Open a person to choose which sources they see, link Google, or disable their account.">
       {accounts.map((account,index)=>{
-        const link=links.find(l=>l.accountId===account.id);
+        const link=linkOf(account);
         const shared=connections.filter(c=>account.grants.some(g=>g.connectionId===c.id)).length;
         const detail=[account.role==='owner'?'Owner':account.disabled?'Disabled':`${shared} shared source${shared===1?'':'s'}`,link?`Google ${link.email}`:'Google not linked'].join(' · ');
-        const text=<><b>{account.name}</b><span>{detail}</span></>;
-        return <div className={`tp-li${account.disabled?' st-muted':''}`} key={account.id}>
-          <span className="st-av" style={{background:avatarColors[index%avatarColors.length]}} aria-hidden="true">{Array.from(account.name)[0]?.toUpperCase()}</span>
-          {account.role==='member'?<button type="button" className="grow st-rowbtn" aria-label={`Manage ${account.name}`} disabled={saving} onClick={()=>edit(account)}>{text}</button>:<span className="grow">{text}</span>}
-          {link?<MiniButton aria-label={`Unlink Google from ${account.name}`} disabled={saving} onClick={()=>void changeLink(account,null)}>Unlink</MiniButton>
-            :<MiniButton aria-label={`Link Google for ${account.name}`} disabled={saving} onClick={()=>{setError('');setLinkEmail('');setLinking(account);}}>Link Google</MiniButton>}
-        </div>;
+        return <LinkRow key={account.id} title={account.name} sub={detail} disabled={saving} onClick={()=>account.role==='member'?edit(account):setLinking(account)}
+          leading={<span className={`st-av${account.disabled?' is-off':''}`} style={{background:avatarColors[index%avatarColors.length]}} aria-hidden="true">{Array.from(account.name)[0]?.toUpperCase()}</span>}/>;
       })}
       <LinkRow title="Add account" leading={<span className="st-av st-av-add" aria-hidden="true"><Plus/></span>} onClick={()=>edit('new')}/>
     </Group>}
-    {linking&&<Modal title={`Link Google for ${linking.name}`} onClose={()=>{if(!saving)setLinking(null);}}>
-      <form className="account-form" onSubmit={e=>{e.preventDefault();void changeLink(linking,linkEmail.trim());}}>
-        <p className="form-help">{linking.name} signs in on the car by scanning a code and choosing this Google account. Each Google account can belong to one TesPlay account.</p>
-        <label>Google email<input type="email" required autoComplete="off" value={linkEmail} onChange={e=>setLinkEmail(e.target.value)} placeholder="name@gmail.com"/></label>
-        {error&&<div className="form-error" role="alert">{error}</div>}
-        <div className="form-actions"><button className="button primary" disabled={saving}>{saving?'Linking…':'Link Google account'}</button><button type="button" className="button ghost" disabled={saving} onClick={()=>setLinking(null)}>Cancel</button></div>
-      </form>
-    </Modal>}
-    {error&&!editing&&!confirmation&&!linking&&<div className="form-error" role="alert">{error}</div>}
+    {error&&!editing&&!confirmation&&<div className="form-error" role="alert">{error}</div>}
     {confirmation&&<Modal title={confirmation.action==='delete'?'Delete this account?':confirmation.account.disabled?'Re-enable account?':'Disable this account?'} onClose={()=>{if(!saving)setConfirmation(null);}}>
       <p>{confirmation.action==='delete'?`Are you sure you want to delete ${confirmation.account.name} (${confirmation.account.username})? They will be signed out on every device. Their profiles, watch history, saved lists and access will be permanently removed. Your connections and other accounts will stay in place. This cannot be undone.`:confirmation.account.disabled?`${confirmation.account.name} will be able to sign in again with their existing password and access.`:`${confirmation.account.name} will be signed out on every device and unable to sign in. You can re-enable this account later.`}</p>
       {error&&<div className="form-error" role="alert">{error}</div>}
@@ -94,7 +74,7 @@ export default function Accounts({connections,onToast,googleSignIn,onLinks}:{con
         <label>{editing==='new'?'Password':'Reset password'}<input type="password" required={editing==='new'} minLength={12} maxLength={256} value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" placeholder={editing==='new'?'At least 12 characters':'Leave blank to keep the current password'}/></label>
         {editing!=='new'&&<p className="form-help">Setting a new password signs this account out on all devices.</p>}
         {editing==='new'&&<PlaybackDefaultsFields value={playbackDefaults} onChange={setPlaybackDefaults} disabled={saving}/>}
-        {editing!=='new'&&<div className="tp-list"><SwitchRow title="Can use home network addresses" sub="Lets this person add sources that run on devices in your home. Sources you share and sources they already had keep working without it." checked={homeNetwork} onChange={setHomeNetwork} disabled={saving}/></div>}
+        {editing!=='new'&&<div className="tp-list"><Row title="Google account" sub={linkOf(editing)?.email||'Not linked'}><MiniButton aria-label={`${linkOf(editing)?'Unlink':'Link'} Google for ${editing.name}`} disabled={saving} onClick={()=>setLinking(editing)}>{linkOf(editing)?'Unlink':'Link'}</MiniButton></Row><SwitchRow title="Can use home network addresses" sub="Lets this person add sources that run on devices in your home. Sources you share and sources they already had keep working without it." checked={homeNetwork} onChange={setHomeNetwork} disabled={saving}/></div>}
         <fieldset className="grant-list"><legend>Shared connections</legend>{connections.filter(c=>!c.builtIn).map(c=>{const grant=grants.find(g=>g.connectionId===c.id),field=c.type==='plex'?'sections':'categories';return <div className={`connection-grant ${grant?'selected':''}`} key={c.id}>
           <div className="connection-grant-row"><button type="button" className="connector-choice" aria-pressed={!!grant} aria-label={`Share ${c.name}`} onClick={()=>toggle(c)}><ConnectorLogo type={c.type}/><span><strong>{c.type==='youtube'?'YouTube':c.name}</strong><small>{grant?'Shared with this account':'Not shared'}</small></span></button><button type="button" className="grant-permissions" disabled={!grant} aria-expanded={expanded===c.id} onClick={()=>setExpanded(expanded===c.id?null:c.id)}>Permissions <ChevronDown size={15}/></button></div>
           {grant&&expanded===c.id&&<div className="grant-details"><div className="grant-kinds">{(kinds[c.type]||[]).map(k=><label className="check-label" key={k}><input type="checkbox" checked={grant.kinds.includes(k)} onChange={e=>update(c.id,{kinds:e.target.checked?[...grant.kinds,k]:grant.kinds.filter(x=>x!==k)})}/>{labels[k]}</label>)}</div>
@@ -109,5 +89,6 @@ export default function Accounts({connections,onToast,googleSignIn,onLinks}:{con
         </div>}
       </form>
     </Modal>}
+    {linking&&<GoogleLinkDialog account={linking} link={linkOf(linking)} googleSignIn={googleSignIn} onClose={()=>setLinking(null)} onSaved={(next,message)=>{setLinks(next);setLinking(null);onToast(message);}}/>}
   </>;
 }

@@ -15,7 +15,7 @@ export default function LanguageRow({ value, disabled, onChange }: { value: stri
   };
   return <div className="tp-li st-langs">
     <span className="st-icon" aria-hidden="true"><Languages /></span>
-    <div className="grow"><b>Languages</b><span>Pick one or more. Results follow the order you pick them in.</span>
+    <div className="grow"><b>Search languages</b><span>Pick one or more. Results follow the order you pick them in.</span>
       <div className="st-chips" role="group" aria-label="Subtitle languages">
         {chips.map(code => {
           const place = value.indexOf(code), on = place >= 0;

@@ -163,7 +163,9 @@ export default function App() {
     [roomId, setRoomId] = useState(""),
     [controllerRoom,setControllerRoom]=useState("");
   const [deleteProfileId,setDeleteProfileId]=useState<string|null>(null);
-  const [editProfileId, setEditProfileId] = useState<string | null>(null), [householdCode, setHouseholdCode] = useState(false);
+  const [editProfileId, setEditProfileId] = useState<string | null>(null), [editParental, setEditParental] = useState(false), [arranging, setArranging] = useState<'home' | 'live' | null>(null);
+  const arranged = useCallback(() => setArranging(null), []);
+  const [householdCode, setHouseholdCode] = useState(false);
   const [codeAsk, setCodeAsk] = useState<{ title: string; note?: string; run: (code: string) => Promise<void> } | null>(null);
   const [pickerRound, setPickerRound] = useState(0);
   const needsProfile = !!auth?.user && auth.scope !== 'remote' && !auth.activeProfileId;
@@ -369,9 +371,6 @@ export default function App() {
       .finally(()=>{if(!controller.signal.aborted)setEpisodesLoading(false);});
     return()=>controller.abort();
   },[signedIn,player?.id,player?.connectionId,player?.type]);
-  async function updateAutoplay(autoPlayNext: boolean) {
-    await updatePreferences({ autoPlayNext });
-  }
   async function updateYouTubeShorts(hideYouTubeShorts: boolean) {
     await updatePreferences({ hideYouTubeShorts });
   }
@@ -515,6 +514,10 @@ export default function App() {
 
     setSearchOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function editProfile(id: string, parental = false) {
+    setEditParental(parental); setEditProfileId(id);
+    void api<{ householdCode: boolean }>("/profiles").then(r => setHouseholdCode(r.householdCode)).catch(() => {});
   }
   function showSettings(tab: SettingsPage | null) {
     if (tab && activeProfile?.kids && !settingsUnlocked.current) {
@@ -698,7 +701,7 @@ export default function App() {
                   aria-label={editing ? `Edit ${p.name}` : current ? `${p.name}, watching now` : `Switch to ${p.name}${p.locked ? ', locked' : ''}`}
                   onClick={async () => {
                     if (current && profileMode !== 'edit') { setProfileOpen(false); return; }
-                    if (profileMode === 'edit') { setEditProfileId(p.id); void api<{ householdCode: boolean }>("/profiles").then(r => setHouseholdCode(r.householdCode)).catch(() => {}); return; }
+                    if (profileMode === 'edit') { editProfile(p.id); return; }
                     const select = async (code?: string) => {
                       await api(`/profiles/${p.id}/select`, code ? { code } : {});
                       settingsUnlocked.current = false;
@@ -822,10 +825,10 @@ export default function App() {
         <div inert={searchOpen || undefined}>
         {view === "home" && (
           <Suspense fallback={<Busy label="Loading your home…" />}>
-            <Home hideYouTubeShorts={hideYouTubeShorts} keepPreview={!!activeProfile && !activeProfile.kids && !activeProfile.hideAdult && activeProfile.maxAge == null} cacheIdentity={`${auth.user.id}:${auth.activeProfileId}`} key={auth?.activeProfileId || "preview"} connections={connections} library={rawLibrary} signedIn={signedIn} query={searchOpen ? "" : query} connectionsReady={connectionsReady} connectionsError={connectionsError} canManage={canManageSources} {...homeActions} />
+            <Home hideYouTubeShorts={hideYouTubeShorts} keepPreview={!!activeProfile && !activeProfile.kids && !activeProfile.hideAdult && activeProfile.maxAge == null} cacheIdentity={`${auth.user.id}:${auth.activeProfileId}`} key={auth?.activeProfileId || "preview"} connections={connections} library={rawLibrary} signedIn={signedIn} query={searchOpen ? "" : query} connectionsReady={connectionsReady} connectionsError={connectionsError} canManage={canManageSources} customize={arranging === 'home'} onCustomize={arranged} {...homeActions} />
           </Suspense>
         )}
-        {view === "connections" && !canManageSources && <section className="page-section"><div className="page-heading"><div><span className="eyebrow">Shared with you</span><h1>Your connections</h1><p>Your server owner manages these libraries and their settings.</p></div></div><div className="shared-connections">{connections.map(c=><button className="button ghost" key={c.id} onClick={()=>browse(c)}>{c.type==="youtube"?"YouTube":c.name}<ArrowRight size={17}/></button>)}</div>{!connections.some(c=>!c.builtIn)&&<Empty title="No libraries shared yet">Your server owner can give your account access in Accounts & access.</Empty>}</section>}
+        {view === "connections" && !canManageSources && <section className="page-section"><div className="page-heading"><div><span className="eyebrow">Shared with you</span><h1>Your connections</h1><p>Your server owner manages these libraries and their settings.</p></div></div><div className="shared-connections">{connections.map(c=><button className="button ghost" key={c.id} onClick={()=>browse(c)}>{c.type==="youtube"?"YouTube":c.name}<ArrowRight size={17}/></button>)}</div>{!connections.some(c=>!c.builtIn)&&<Empty title="No libraries shared yet">Your server owner can give your account access in Settings › Household accounts.</Empty>}</section>}
         {view === "connections" && canManageSources && (
           <Suspense fallback={<Busy />}><Connections
             connections={connections}
@@ -839,7 +842,7 @@ export default function App() {
         )}
         {view === "live" && (
           <Suspense fallback={<Busy label="Loading live TV…"/>}>
-            <LiveTV key={auth.activeProfileId} connections={connections} library={rawLibrary} query={searchOpen ? "" : query} canManage={canManageSources} onOpen={open} onFavorite={favorite} onStar={star} onConnect={()=>navigate("connections")}
+            <LiveTV key={auth.activeProfileId} connections={connections} library={rawLibrary} query={searchOpen ? "" : query} canManage={canManageSources} edit={arranging === 'live'} onEdit={arranged} onOpen={open} onFavorite={favorite} onStar={star} onConnect={()=>navigate("connections")}
               onPreview={previewLive} previewKey={playerDock && player ? itemKey(player) : undefined} onExpand={()=>setPlayerExpanded(true)} onStopPreview={stopPreview} reminders={reminders} onRemind={remind}/>
           </Suspense>
         )}
@@ -920,9 +923,9 @@ export default function App() {
       <LinkedNotice hidden={!!player || !!due || !!toast || needsProfile}/>
       {stremioPicker}
       {settingsTab && <Suspense fallback={null}><SettingsSheet tab={settingsTab} onTab={showSettings} onClose={() => showSettings(null)} auth={auth} connections={connections}
-        preferences={preferences} preferencesBusy={preferencesBusy} preferencesReady={preferencesReady} onAutoplay={updateAutoplay} onHideYouTubeShorts={updateYouTubeShorts} onPlexDirectPlay={updatePlexDirectPlay} onReloadPreferences={reloadPreferences}
+        preferences={preferences} preferencesBusy={preferencesBusy} preferencesReady={preferencesReady} onHideYouTubeShorts={updateYouTubeShorts} onPlexDirectPlay={updatePlexDirectPlay} onReloadPreferences={reloadPreferences}
         onReloadConnections={refreshManagedConnections} onBrowse={c => { showSettings(null); browse(c); }} onRemovedCurrent={reloadAuth}
-        onManageProfiles={() => setProfileOpen(true)} onHistory={() => { showSettings(null); navigate("history"); }} onPairPhone={pairPhone} onFullscreen={openFullscreen} onRemote={() => { showSettings(null); navigate("remote"); }}
+        onEditProfile={editProfile} onProfiles={mode => { setProfileMode(mode); setProfileOpen(true); }} onArrange={target => { showSettings(null); navigate(target); setArranging(target); }} onHistory={() => { showSettings(null); navigate("history"); }} onPairPhone={pairPhone} onFullscreen={openFullscreen} onRemote={() => { showSettings(null); navigate("remote"); }}
         onSignOut={async () => { await api('/auth/logout', {}); showSettings(null); setPlayer(null); setRoomId(''); setControllerRoom(''); closePlaybackAudio(); await reloadAuth(); setView('home'); }}
         onToast={showToast} initialConnection={initialConnection} onInitialUsed={() => setInitialConnection(undefined)} phone={phone} roomId={roomId} screenPaired={screenPaired} /></Suspense>}
       {details&&<Suspense fallback={<Busy label="Opening title details"/>}><MediaDetails key={detailsKey.current} item={details} connections={connections} onProgress={saveProgress} savedProgress={entry=>{const saved=rawLibrary.progress.find(p=>itemKey(p.item)===itemKey(entry));return saved&&{seconds:saved.seconds,duration:saved.duration};}} onSwitch={next=>{switchedDetails.current=itemKey(next);setDetails(next);}} saved={favorites.has(itemKey(details))} onClose={()=>setDetails(null)} onFavorite={favorite} onPlay={(item,settings)=>{open(item,settings);setDetails(null);}}/></Suspense>}
@@ -933,7 +936,7 @@ export default function App() {
       {deleteProfileId&&<Modal title="Remove this profile?" onClose={()=>{if(!profileBusy)setDeleteProfileId(null);}}><p>{auth.profiles.find(p=>p.id===deleteProfileId)?.name}’s viewing history, watchlist, playlist and saved preferences will be removed. This cannot be undone.</p><div className="form-actions"><button className="button danger" disabled={profileBusy} onClick={async()=>{setProfileBusy(true);try{await api(`/profiles/${deleteProfileId}`,{},'DELETE');if(deleteProfileId===auth.activeProfileId){setPlayer(null);setRoomId('');setControllerRoom('');setView('home');}await reloadAuth();setDeleteProfileId(null);showToast('Profile removed.');}catch(e){showToast(errorMessage(e));}finally{setProfileBusy(false);}}}>{profileBusy?'Removing…':'Remove profile'}</button><button className="button ghost" disabled={profileBusy} onClick={()=>setDeleteProfileId(null)}>Cancel</button></div></Modal>}
       {profilePicker}
       {editProfileId && auth?.profiles.some(p => p.id === editProfileId) && <ProfileEditor profile={auth.profiles.find(p => p.id === editProfileId)!} householdCode={householdCode}
-        canRemove={auth.profiles.length > 1} onClose={() => setEditProfileId(null)}
+        canRemove={auth.profiles.length > 1} parental={editParental} onClose={() => setEditProfileId(null)}
         onRemove={() => { setEditProfileId(null); setProfileOpen(false); setProfileMode('pick'); setDeleteProfileId(editProfileId); }}
         onSaved={async message => { const r = await api<{ householdCode: boolean }>("/profiles"); setHouseholdCode(r.householdCode); await reloadAuth(); if (message !== 'Household code saved.') setEditProfileId(null); showToast(message); }} />}
       {codePrompt}

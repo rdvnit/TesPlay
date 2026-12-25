@@ -44,8 +44,18 @@ test('settings URLs open the matching sheet tab, old section links included', as
   assert.equal(settingsTabFromUrl('?settings=sources'), 'sources');
   assert.equal(settingsTabFromUrl('?settings=root'), 'root');
   assert.equal(settingsTabFromUrl('?settings=nonsense'), 'playback');
-  assert.equal(settingsTabFromUrl('?view=settings'), 'playback');
+  assert.equal(settingsTabFromUrl('?view=settings'), 'root');
   assert.equal(settingsTabFromUrl('?view=settings&section=connections'), 'sources');
-  assert.equal(settingsTabFromUrl('?view=settings&section=browsers'), 'accounts');
-  assert.equal(settingsTabFromUrl('?view=settings&section=content'), 'playback');
+  assert.equal(settingsTabFromUrl('?view=settings&section=browsers'), 'account');
+  assert.equal(settingsTabFromUrl('?view=settings&section=content'), 'home');
+  assert.equal(settingsTabFromUrl('?settings=accounts'), 'account');
+  assert.equal(settingsTabFromUrl('?settings=server'), 'conversion');
+  assert.equal(settingsTabFromUrl('?settings=toString'), 'playback');
+});
+
+test('the settings menu lists every page once and only the owner gets the server pages', async () => {
+  const { ownerTab, settingsLabels, settingsMenu } = await import(load('../src/settings/tabs.ts'));
+  assert.deepEqual(settingsMenu.flatMap(group => group.tabs).sort(), Object.keys(settingsLabels).sort());
+  assert.deepEqual(Object.keys(settingsLabels).filter(ownerTab), ['household', 'conversion', 'services']);
+  assert.equal(ownerTab('root'), false);
 });

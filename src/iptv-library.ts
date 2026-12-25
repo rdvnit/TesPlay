@@ -5,6 +5,7 @@ export const isIptv = (c: Connection) => ['xtream', 'm3u'].includes(c.type);
 export const supportsIptvKind = (c: Connection, kind: string) => isIptv(c) &&
   (c.type !== 'm3u' || kind === 'live') && (!c.access || c.access.kinds.includes(kind)) &&
   (!Array.isArray(c.loadedCategories) || c.loadedCategories.some(id => c.type === 'm3u' || id.startsWith(`${kind}:`)));
+export const canLive = (c: Connection) => isIptv(c) ? supportsIptvKind(c, 'live') : ['freetv', 'channels'].includes(c.type) && (!c.access || c.access.kinds.includes('live'));
 
 export function bundleIptvShelves(shelves: LibraryShelf[]): LibraryShelf[] {
   const result: LibraryShelf[] = [];

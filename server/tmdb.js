@@ -40,7 +40,7 @@ export function createTmdb({ fetchData, key, now = Date.now }) {
   }
   async function get(path, params = {}, keep = true) {
     const secret = key();
-    if (!secret) throw providerError("Add a TMDB API key in Settings → Server to use Discover.", 409);
+    if (!secret) throw providerError("Add a TMDB API key in Settings → Online services to use Discover.", 409);
     const u = new URL(`https://api.themoviedb.org/3${path}`);
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
     const bearer = secret.length > 40;
@@ -49,14 +49,14 @@ export function createTmdb({ fetchData, key, now = Date.now }) {
     const hit = cache.get(id);
     if (hit && now() - hit.at < TTL) return hit.value;
     const value = await fetchData(u, { headers: { Accept: "application/json", ...(bearer ? { Authorization: `Bearer ${secret}` } : {}) } })
-      .catch(error => { throw /HTTP 401/.test(error.message) ? providerError("TMDB did not accept the API key. Check it in Settings → Server.", 400) : error; });
+      .catch(error => { throw /HTTP 401/.test(error.message) ? providerError("TMDB did not accept the API key. Check it in Settings → Online services.", 400) : error; });
     if (!keep) return value;
     cache.set(id, { at: now(), value });
     if (cache.size > 500) cache.delete(cache.keys().next().value);
     return value;
   }
   async function titles(list) {
-    if (!key()) throw providerError("Add a TMDB API key in Settings → Server to use Discover.", 409);
+    if (!key()) throw providerError("Add a TMDB API key in Settings → Online services to use Discover.", 409);
     const out = [];
     const lists = await Promise.all(list.sources.map(async (source) => {
       if (source.parts) return ((await get(source.path)).parts || []).sort((a, b) => String(a.release_date).localeCompare(String(b.release_date))).map(x => ({ x, kind: source.kind }));

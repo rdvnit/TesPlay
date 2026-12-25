@@ -4,7 +4,7 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
     await p.locator('.du-qs-row', { hasText: title }).first().click(); await p.locator('.tp-details').waitFor({ timeout: 6000 }); await p.waitForTimeout(1800); };
   const source = name => async p => { await row(p, name).click(); await p.waitForTimeout(300); };
   const browse = name => async p => { await source(name)(p); await row(p, 'Browse').click(); await p.waitForTimeout(1500); };
-  const add = name => async p => { await click(p, 'Add on this screen instead'); await p.waitForTimeout(200); await row(p, name).click(); await p.waitForTimeout(700); };
+  const add = name => async p => { await click(p, `Add ${name}`); await p.waitForTimeout(700); };
   const then = (...steps) => async (p, context) => { for (const step of steps) { await step(p, context); await p.waitForTimeout(350); } };
   const plexSection = name => async p => { await p.locator('.library-sidebar .sidebar-link', { hasText: name }).first().click({ timeout: 4000 }); await p.waitForTimeout(1200); };
   const plexFolder = plexSection('Films');
@@ -33,8 +33,9 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
     'source-plex-profile': ['?settings=sources', then(source('Demo cinema'), p => row(p, 'Choose Plex profile').click(), p => p.waitForTimeout(900))],
     'source-remove': ['?settings=sources', then(source('Test videos'), p => row(p, 'Remove source').click())],
     'source-stremio': ['?settings=sources', then(source('Stremio'), p => row(p, 'Edit').click(), p => p.waitForTimeout(900))],
-    'source-add-list': ['?settings=sources', then(p => click(p, 'Add on this screen instead'), p => row(p, 'IPTV').scrollIntoViewIfNeeded())],
+    'source-add-list': ['?settings=sources', p => button(p, 'Add IPTV').scrollIntoViewIfNeeded()],
     'member-connections': ['?view=connections', member, { own: true }],
+    'member-settings': ['?settings=root', member, { own: true }],
     'library-plex': ['?settings=sources', browse('Demo cinema')],
     'library-plex-folder': ['?settings=sources', then(browse('Demo cinema'), plexFolder)],
     'library-plex-mixed-episodes': ['?settings=sources', then(browse('Demo cinema'), plexSection('TV shows'), plexSection('Continue Watching'))],
@@ -54,11 +55,18 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
     'live-edit': ['?view=live', p => click(p, 'Edit')],
     'live-search-none': ['?view=live', async p => { await p.locator('.lv-search input').fill('zzzz'); await p.waitForTimeout(900); }],
     'refresh-dialog': ['?view=live', p => css(p, 'button[aria-label^="Refresh"]')],
-    'pair-phone': ['?settings=accounts', then(p => row(p, 'Pair a phone').click(), p => p.waitForTimeout(900))],
-    'account-add': ['?settings=accounts', then(p => row(p, 'Add account').click(), p => p.waitForTimeout(600))],
-    'account-password': ['?settings=accounts', then(p => row(p, 'Change on phone').click(), p => p.waitForTimeout(600))],
-    'account-forgot': ['?settings=accounts', then(p => row(p, 'Forgot a password').click(), p => p.waitForTimeout(600))],
-    'account-edit': ['?settings=accounts', then(p => row(p, 'Guest').locator('button').first().click(), p => p.waitForTimeout(600))],
+    'pair-phone': ['?settings=account', then((p, { size }) => row(p, size === 'phone' ? 'Open the remote' : 'Pair a phone').click(), p => p.waitForTimeout(900))],
+    'account-add': ['?settings=household', then(p => row(p, 'Add account').click(), p => p.waitForTimeout(600))],
+    'account-password': ['?settings=account', then(p => row(p, 'Password').click(), p => p.waitForTimeout(600))],
+    'account-forgot': ['?settings=household', then(p => row(p, 'Forgot a password').click(), p => p.waitForTimeout(600))],
+    'account-edit': ['?settings=household', then(p => row(p, 'Guest').click(), p => p.waitForTimeout(600))],
+    'household-google': ['?settings=household', p => row(p, 'Owner ·').click()],
+    'profile-ages': ['?settings=profiles', p => row(p, 'Age limits and locks').click()],
+    'profile-ages-editor': ['?settings=profiles', then(p => row(p, 'Age limits and locks').click(), p => row(p, 'Noor').click())],
+    'profile-household-code': ['?settings=profiles', p => row(p, 'Household code').click()],
+    'settings-customise-home': ['?settings=home', then(p => row(p, 'Customize Home').click(), p => p.getByRole('heading', { name: 'Customize Home' }).waitFor())],
+    'settings-edit-live': ['?settings=home', then(p => row(p, 'Channels and categories').click(), p => p.locator('.lv-editrow').first().waitFor())],
+    'settings-back': ['?settings=root', then(p => p.locator('[data-settings="screen"]').click(), async (p, { size }) => { if (size === 'phone') await click(p, 'Back to Settings'); })],
     toast: ['?view=home', async p => { await click(p, 'Crunchyroll', false); await p.waitForTimeout(300); }],
     reminder: ['?view=live', null, { before: async p => { const page = p; await page.addInitScript(() => { const now = Math.floor(Date.now() / 1000), id = sessionStorage.getItem('vc:identity'); if (id) localStorage.setItem(`tesplay:reminders:${id}`, JSON.stringify([{ key: 'vc', channel: { id: '1', type: 'live', title: 'NPO 1 HD', source: 'Harbor IPTV' }, programme: { start: now, end: now + 3600, title: 'Football: Rotterdam against Utrecht, second half' } }])); }); await page.goto('/'); await page.evaluate(async () => { const a = await (await fetch('/api/auth/status')).json(); sessionStorage.setItem('vc:identity', `${a.user.id}:${a.activeProfileId}`); }); } }],
     fatal: ['?view=home', null, { before: p => fail(p, /\/api\/auth\/status/, 503, { error: 'The server is starting.' }), expect: true }],
@@ -68,7 +76,7 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
     player: ['?view=home', async p => { await details('Episode 1')(p).catch(() => {}); if (!await p.locator('.player-modal').count()) await p.getByRole('button', { name: /^(Play|Resume)/ }).filter({ visible: true }).last().click(); await p.waitForTimeout(2500);
       const passengers = p.getByRole('button', { name: /Play for passengers/ }); if (await passengers.count()) { await passengers.click(); await p.waitForTimeout(1500); } await p.mouse.move(210, 210); await p.mouse.move(230, 220); }],
   };
-  for (const [name, title] of [['plex', 'Plex'], ['iptv', 'IPTV'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['channels', 'Channels DVR'], ['youtube', 'YouTube'], ['drive', 'Google Drive'], ['local', 'Local'], ['stremio', 'Stremio']]) flows[`add-${name}`] = ['?settings=sources', add(title)];
+  for (const [name, title] of [['plex', 'Plex'], ['iptv', 'IPTV'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['channels', 'Channels DVR'], ['youtube', 'YouTube'], ['drive', 'Google Drive'], ['stremio', 'Stremio']]) flows[`add-${name}`] = ['?settings=sources', add(title)];
   flows['tile-menu'] = ['?view=movies', async p => { const tile = p.locator('.lib-tile .tp-card').filter({ visible: true }).first(); await tile.scrollIntoViewIfNeeded(); await tile.click({ button: 'right' }); await p.waitForTimeout(500); }];
   flows['programme-guide'] = ['?settings=sources', async (p, c) => { await flows['library-iptv'][1](p, c); await click(p, 'Program guide', false); await p.waitForTimeout(900); }];
   flows['page-recovery'] = ['?view=movies', null, { before: p => p.route(/assets\/Movies-.*\.js/, r => r.abort()), expect: true }];
@@ -88,7 +96,7 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
       await p.locator('.rear-status.connected').waitFor({ timeout: 8000 });
     } finally { await phone.close(); } }, { own: rear, before: p => signIn(p) }];
   flows['rear-error'] = ['', p => p.waitForTimeout(800), { own: rear, before: p => fail(p, /\/api\/auth\/qr\/init/, 503, { error: 'The server is starting. Try again in a moment.' }), expect: true }];
-  flows['account-permissions'] = ['?settings=accounts', async (p, c) => { await flows['account-edit'][1](p, c); await p.getByRole('button', { name: 'Share Harbor IPTV' }).click(); await p.locator('.grant-permissions:not(:disabled)').first().click(); await p.waitForTimeout(900); }];
+  flows['account-permissions'] = ['?settings=household', async (p, c) => { await flows['account-edit'][1](p, c); await p.getByRole('button', { name: 'Share Harbor IPTV' }).click(); await p.locator('.grant-permissions:not(:disabled)').first().click(); await p.waitForTimeout(900); }];
   flows['stremio-sources'] = ['?settings=sources', async (p, c) => {
     const { id } = await connection(p, 'stremio'), item = { id: 'ttmovie1', title: 'Low Tide', type: 'movie', providerType: 'stremio', connectionId: id, source: 'Stremio' };
     await p.route(url => url.pathname === '/api/catalog' && url.searchParams.get('connectionId') === id, r => r.fulfill({ json: { items: [item], categories: [], hasMore: false } }));

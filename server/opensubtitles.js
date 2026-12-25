@@ -9,7 +9,7 @@ const API = "https://api.opensubtitles.com/api/v1";
 const HOSTS = ["api.opensubtitles.com", "vip-api.opensubtitles.com"];
 const USER_AGENT = "TesPlay v0.3.0";
 const MAX_BYTES = 2 * 1024 * 1024, SEARCH_TTL = 5 * 60_000, TOKEN_TTL = 23 * 3600_000;
-const NOT_CONFIGURED = "Add an OpenSubtitles API key in Settings → Server.";
+const NOT_CONFIGURED = "Add an OpenSubtitles API key in Settings → Online services.";
 const LANGUAGE = /^[a-z]{2,3}(?:-[a-z]{2,4})?$/i;
 
 const timestamp = (t) => {
@@ -51,7 +51,7 @@ export function createOpenSubtitles({ fetch: request = fetch, settings, now = Da
     const data = await response.json().catch(() => ({}));
     if (response.ok) return data;
     const reset = data.reset_time ? ` It resets in ${data.reset_time}.` : "";
-    if (response.status === 401 || response.status === 403) throw Object.assign(providerError("OpenSubtitles did not accept the API key. Check it in Settings → Server.", 400), { upstream: response.status });
+    if (response.status === 401 || response.status === 403) throw Object.assign(providerError("OpenSubtitles did not accept the API key. Check it in Settings → Online services.", 400), { upstream: response.status });
     if (response.status === 406 || (response.status === 429 && pathname === "/download")) throw providerError(`The daily OpenSubtitles download limit is reached.${reset}`, 429);
     if (response.status === 429) throw providerError("OpenSubtitles is busy. Try again in a moment.", 429);
     if (response.status === 404) throw providerError("OpenSubtitles doesn't have that subtitle any more.", 404);

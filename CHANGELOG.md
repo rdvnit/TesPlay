@@ -13,13 +13,14 @@ This update adds skip buttons, linked screens and YouTube's own subtitles, and c
 - **Steering wheel controls:** the car's next and previous buttons change the episode or queue item, and skip forward or back when there is none. This uses the browser's standard media buttons, so it depends on the car's software.
 - **Channel logos for IPTV lists from every country:** TesPlay matches each channel by name, country and guide ID, saves the logos on your server and checks for changes every week. Channels without a clear match keep the logo from your list.
 - **Daily yt-dlp updates:** the Docker YouTube resolver looks for a new version every day, tests it first and keeps the working one if the test fails. `YT_DLP_AUTO_UPDATE=false` turns this off.
+- **New Settings layout:** ten pages in four groups (Watching, Your library, You and Server), so each setting sits with the ones it belongs to. Customize Home, the order of live channels, parental control and the household code can be opened from Settings too. Old links to a Settings section still work.
 - **Source logos:** sources show their own logo wherever they are listed, in Settings, on Home and on the phone.
 
 To update, rebuild `app` and, if you use it, `youtube` together. Compose creates a new `yt-dlp-versions` volume, which needs no backup.
 
 ### Security
 
-- Another account's own source can only use an address on your home network after you turn on "Can use home network addresses" for that person in Settings › Accounts. Sources they already had keep working at the same address.
+- Another account's own source can only use an address on your home network after you turn on "Can use home network addresses" for that person in Settings › Household accounts. Sources they already had keep working at the same address.
 - Changing the address of a source asks for its password again (for Plex, the token). A Jellyfin, Emby or Silo account without a password has to be removed and added again.
 - Signing in opens the first profile without a lock. If every profile is locked, TesPlay asks who is watching and wants the household code. That also applies to a car screen signed in with a QR code.
 - Connecting a phone to a screen on a locked profile asks for the household code, unless you scan or type the code shown on that screen.

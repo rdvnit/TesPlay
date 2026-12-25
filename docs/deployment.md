@@ -39,7 +39,7 @@ Channel logos need outbound access to GitHub and iptv-org. Without it, channels 
 
 Hardware video encoding is used only when the container can see a GPU device. Docker Desktop on a Mac has none, so conversion uses libx264. On a Linux host with Intel or AMD graphics, add `devices: ["/dev/dri:/dev/dri"]` to the `app` service and give the `node` user access to the render group; the server then picks VAAPI or QSV when the policy's hardware acceleration is `auto`.
 
-The TMDB key for Discover, posters and title logos is entered by the owner in **Settings → Server**. A native install can set `TMDB_API_KEY` in `.env` instead, and that value wins. The supplied Compose file does not pass it to the container. The OpenSubtitles key and account are entered in **Settings → Server** only.
+The TMDB key for Discover, posters and title logos is entered by the owner in **Settings → Online services**. A native install can set `TMDB_API_KEY` in `.env` instead, and that value wins. The supplied Compose file does not pass it to the container. The OpenSubtitles key and account are entered in **Settings → Online services** only.
 
 Converting HDR colours for normal screens needs an FFmpeg built with the `zscale` and `tonemap` filters.
 
@@ -140,7 +140,7 @@ One-time setup in Google Cloud Console, in the project you use for TesPlay:
 4. Put its ID and secret in your private `.env` as `GOOGLE_DEVICE_CLIENT_ID` and `GOOGLE_DEVICE_CLIENT_SECRET`, then restart TesPlay (`docker compose up -d`).
 5. Publish the app (Audience → **Publish app**, status *In production*). While it stays in *Testing*, only listed test users can sign in and Google expires refresh tokens after 7 days, which breaks the YouTube connection weekly. An unverified production app shows Google's "unverified app" warning to users; for a household that is expected, and YouTube read-only is a sensitive scope, so verification is only worth doing if you want the warning gone.
 
-Then link each person's Google address to their TesPlay account: **Settings → Accounts → Household**, choose the person, **Link Google** (owner only). Google addresses that are not linked are refused, and TesPlay never matches on the account's own email field. Removing a link stops future Google sign-ins for that account; existing sessions stay until they expire or are removed under **Settings → Accounts → Signed-in screens**.
+Then link each person's Google address to their TesPlay account: **Settings → Household accounts**, choose the person, **Link Google** (owner only). Google addresses that are not linked are refused, and TesPlay never matches on the account's own email field. Removing a link stops future Google sign-ins for that account; existing sessions stay until they expire or are removed under **Settings → Account and devices → Signed-in screens**.
 
 Each sign-in with the YouTube permission creates or updates one YouTube connection for that account, marked as coming from device sign-in. Existing API-key or web-OAuth YouTube connections are left alone. If Google revokes the grant, sign in with Google on the screen again to renew it.
 
@@ -154,7 +154,7 @@ If an access layer such as Cloudflare Access sits in front of TesPlay, the phone
 
 ## Reset a forgotten password
 
-The owner resets household members' passwords in **Settings → Accounts → Household**. To reset any account's password from the server, the owner's included, run the reset script where TesPlay's data lives:
+The owner resets household members' passwords in **Settings → Household accounts**. To reset any account's password from the server, the owner's included, run the reset script where TesPlay's data lives:
 
 ```sh
 docker compose exec app node scripts/reset-password.mjs <username or email>
@@ -162,7 +162,7 @@ docker compose exec app node scripts/reset-password.mjs <username or email>
 
 It prints a generated password once and signs that account out on every device. To choose the password yourself, pipe it in with `--stdin`, for example `printf '%s' 'new password' | docker compose exec -T app node scripts/reset-password.mjs <username> --stdin`. It needs at least 12 characters. On a native installation, run `node scripts/reset-password.mjs <username>` with `DATA_DIR` set to TesPlay's data folder.
 
-Signed-in accounts can also change their own password under **Settings → Accounts → Password**. The page opens on the phone, asks for the current one and signs out the account's other browsers.
+Signed-in accounts can also change their own password under **Settings → Account and devices → Password**. The page opens on the phone, asks for the current one and signs out the account's other browsers.
 
 ## Backups and moving hosts
 
@@ -227,7 +227,7 @@ New accounts use a username (3–40 letters/numbers/dots/underscores/hyphens) an
 
 Scan the screen’s remote QR from any phone browser; no TesPlay username/password is required. The five-minute, single-use QR grants remote access to that screen and profile. The remote cannot manage accounts, connections, or other browser authorizations. A browser already signed into the same account can select an available screen directly without a QR; when exactly one screen is online it connects automatically. The screen’s profile is selected for the remote, and its assignment is remembered across page and server restarts. Use **Use as browser** on an account-authorized remote to return to ordinary browsing.
 
-**Settings → Accounts → Signed-in screens** lists the account’s browsers with their last activity and a way to sign each one out. Removing the current browser signs it out. Removing a screen also revokes the guest remote sessions authorized through its QR codes. Separate account logins keep their account access, while the removed screen becomes unavailable. Existing full sign-in/setup QR codes still require explicit approval on an account-authorized browser. The existing outer Cloudflare Access policy remains in place.
+**Settings → Account and devices → Signed-in screens** lists the account’s browsers with their last activity and a way to sign each one out. Removing the current browser signs it out. Removing a screen also revokes the guest remote sessions authorized through its QR codes. Separate account logins keep their account access, while the removed screen becomes unavailable. Existing full sign-in/setup QR codes still require explicit approval on an account-authorized browser. The existing outer Cloudflare Access policy remains in place.
 
 Tap Enable playback on the screen if this browser needs a sound gesture. On the phone, choose Browse content for this screen, then use any permitted library and select a video. The connected banner provides the controls and Disconnect actions. Each screen has its own room and playback instance.
 

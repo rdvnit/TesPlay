@@ -36,8 +36,9 @@ function Row({ id, title, link, children, columns }: { id: string; title: string
 }
 const RowLink = ({ label, onClick }: { label: string; onClick: () => void }) => <button type="button" className="link" onClick={onClick}>{label}</button>;
 
-export default memo(function Home({ cacheIdentity, keepPreview, connections, library: rawLibrary, hideYouTubeShorts = false, signedIn, query, connectionsReady, connectionsError, onReloadConnections, canManage, onOpen, onFavorite, onDetails, onBrowse, onConnect, onNavigate, onUnavailable }: {
+export default memo(function Home({ cacheIdentity, keepPreview, connections, library: rawLibrary, hideYouTubeShorts = false, signedIn, query, connectionsReady, connectionsError, onReloadConnections, canManage, customize, onCustomize, onOpen, onFavorite, onDetails, onBrowse, onConnect, onNavigate, onUnavailable }: {
   cacheIdentity:string; keepPreview: boolean; connections: Connection[]; library: Library; hideYouTubeShorts?: boolean; signedIn: boolean; query: string; connectionsReady: boolean; connectionsError: string; onReloadConnections: () => Promise<void>; canManage: boolean;
+  customize: boolean; onCustomize: () => void;
   onOpen: (item: MediaItem) => void; onFavorite: (item: MediaItem) => void; onDetails: (item: MediaItem) => void;
   onBrowse: (c: Connection, parent?: MediaItem, kind?: string, channel?: {id:string;title:string}, category?:string) => void; onConnect: (type?: string) => void;
   onNavigate: (view: HomeView) => void; onUnavailable: () => void;
@@ -60,6 +61,7 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
   const [latest, setLatest] = useState<MediaItem[]>([]);
   const lastRefresh=useRef(refresh);
   const [layout, setLayout] = useState(() => readHomeLayout(cacheIdentity, localStore())), [customizing, setCustomizing] = useState(false);
+  useEffect(() => { if (customize) { setCustomizing(true); onCustomize(); } }, [customize, onCustomize]);
   useEffect(() => { const reload = () => setRefresh(value => value + 1); window.addEventListener('tesplay:refresh-home', reload); return () => window.removeEventListener('tesplay:refresh-home', reload); }, []);
   const starredChannelsKey=(library.stars||[]).map(s=>`${s.connectionId}:${s.id}`).join(',');
   useEffect(() => {

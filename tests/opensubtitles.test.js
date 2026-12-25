@@ -44,7 +44,7 @@ test("online subtitles: settings, search, download with cache, quota", async (t)
   });
   const notYet = await app.request("/subtitles/online?type=movie&title=Film");
   assert.equal(notYet.status, 409);
-  assert.match(notYet.data.error, /Settings → Server/);
+  assert.match(notYet.data.error, /Settings → Online services/);
   const someone = app.member([]);
   assert.equal((await app.request("/settings/opensubtitles", { key: KEY }, "PUT", someone)).status, 403);
   assert.equal((await app.request("/settings/opensubtitles", { key: "x" }, "PUT")).status, 400);

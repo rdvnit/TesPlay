@@ -6,7 +6,7 @@ import { api, errorMessage } from './api';
 import { Busy, Empty, RefreshButton } from './components';
 import { invalidateHomePreview } from './home-library';
 import { librarySources } from './library-browser';
-import { supportsIptvKind } from './iptv-library';
+import { canLive } from './iptv-library';
 import { recall, screenKey, screenWriter } from './screen-cache';
 import { itemKey } from './types';
 import type { Connection, Library, LiveLayout, MediaItem, Starred } from './types';
@@ -29,7 +29,6 @@ const nowSeconds = () => Date.now() / 1000;
 const sourceLabel = (c: Connection) => c.type === 'freetv' ? 'Free TV' : isLiveIptv(c) ? 'IPTV' : c.name;
 const listJoin = (parts: string[]) => parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 const groupOf = (item: MediaItem) => item.categoryLabel || (item.category && !item.category.includes(':') && item.category !== '__ungrouped__' ? item.category : item.source);
-const canLive = (c: Connection) => isLiveIptv(c) ? supportsIptvKind(c, 'live') : ['freetv', 'channels'].includes(c.type) && (!c.access || c.access.kinds.includes('live'));
 
 type LiveResult = CategoryResult & { items: MediaItem[]; hasMore?: boolean };
 const requestFor = (c: Connection, extra: Record<string, string> = {}): Request => ({ key: `${c.id}|${extra.category || ''}`, connection: c,
@@ -95,8 +94,8 @@ const ChannelCard = memo(function ChannelCard({ item, itemKey, current, progress
   </div>;
 });
 
-export default function LiveTV({ connections, library, query: globalQuery, canManage, onOpen, onFavorite, onStar, onConnect, onPreview, previewKey, onExpand, onStopPreview, reminders = [], onRemind }: {
-  connections: Connection[]; library: Library; query: string; canManage: boolean;
+export default function LiveTV({ connections, library, query: globalQuery, canManage, edit, onEdit, onOpen, onFavorite, onStar, onConnect, onPreview, previewKey, onExpand, onStopPreview, reminders = [], onRemind }: {
+  connections: Connection[]; library: Library; query: string; canManage: boolean; edit: boolean; onEdit: () => void;
   onOpen: (item: MediaItem) => void; onFavorite: (item: MediaItem) => void; onStar: (s: Starred) => void | Promise<void>; onConnect: () => void;
   onPreview?: (item: MediaItem, dock: HTMLElement) => void;
   previewKey?: string;
@@ -122,6 +121,7 @@ export default function LiveTV({ connections, library, query: globalQuery, canMa
   const epg = useXtreamEpg();
   const [layout, setLayout] = useState<LiveLayout>(() => library.liveLayout || emptyLiveLayout());
   const [editCats, setEditCats] = useState(false), [editChannels, setEditChannels] = useState(false), [layoutError, setLayoutError] = useState('');
+  useEffect(() => { if (edit) { setMode('list'); setEditChannels(true); setEditCats(true); onEdit(); } }, [edit, onEdit]);
   useEffect(() => { if (library.liveLayout) setLayout(library.liveLayout); }, [library.liveLayout]);
   const saveLayout = (next: LiveLayout) => {
     const before = layout;
@@ -334,7 +334,7 @@ export default function LiveTV({ connections, library, query: globalQuery, canMa
             <button type="button" className="tp-btn small" disabled={!shift} onClick={() => setShift(0)}>Now</button>
             <button type="button" className="icon-button" aria-label="Later" disabled={shift >= 48} onClick={() => setShift(s => s + 3)}><ChevronRight aria-hidden="true" /></button>
           </div>}
-          {shownMode === 'list' && <button type="button" className="tp-btn small" aria-pressed={editChannels} onClick={() => setEditChannels(on => !on)}>{editChannels ? 'Done' : 'Edit'}</button>}
+          {shownMode === 'list' && <button type="button" className="tp-btn small" aria-pressed={editChannels} onClick={() => { setEditChannels(on => !on); if (editChannels) setEditCats(false); }}>{editChannels ? 'Done' : 'Edit'}</button>}
           <SegmentedControl label="Layout" value={shownMode} options={modes} onChange={setMode} className="lv-seg" />
         </div>
       </div>

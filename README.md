@@ -127,7 +127,7 @@ docker compose up -d --build app
 docker compose logs app
 ```
 
-**Then open [localhost:4174](http://127.0.0.1:4174).** Use the setup code in the logs to create the owner account with a password of at least 12 characters. Add your services in **Settings → Sources** and other people in **Settings → Accounts**.
+**Then open [localhost:4174](http://127.0.0.1:4174).** Use the setup code in the logs to create the owner account with a password of at least 12 characters. Add your services in **Settings → Sources** and other people in **Settings → Household accounts**.
 
 > **Connecting your car or phone?** The default port is available only on the host computer. Continue with [Tesla setup](#on-your-tesla) to configure reachable HTTPS access.
 
@@ -165,7 +165,7 @@ Both devices must be able to reach the same installation. Playback needs a secur
 2. In your private `.env`, set `PUBLIC_URL=https://media.example.com`. This exact browser origin controls QR links, OAuth callbacks and secure cookies.
 3. Set `TRUST_PROXY=1` only when there is one trusted proxy hop and the app's origin is reachable solely through it. Otherwise retain the default `0` or configure your actual trusted proxy topology.
 4. Restart the app: `docker compose up -d app` for Docker, or restart `npm start` for Node. Use the HTTPS address to sign in once HTTPS is configured.
-5. Open the same address in the Tesla browser **while parked**. Choose **Sign in with your phone**, scan the QR, compare the displayed code and approve the screen. Pair playback controls through **Settings → Accounts → Pair a phone**.
+5. Open the same address in the Tesla browser **while parked**. Choose **Sign in with your phone**, scan the QR, compare the displayed code and approve the screen. Pair playback controls through **Settings → Account and devices → Pair a phone**.
 
 <details>
 <summary><strong>Cloudflare Tunnel, Access and proxy details</strong></summary>

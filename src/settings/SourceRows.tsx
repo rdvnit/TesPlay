@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { services } from '../catalog';
 import ConnectorLogo from '../ConnectorLogo';
 import type { Connection } from '../types';
-import { Group, LinkRow } from './rows';
+import { BackButton, Group, LinkRow } from './rows';
 
 export const SourceLogo = ({ type }: { type: string }) => <ConnectorLogo type={type} />;
 const sourceName = (c: Connection) => c.type === 'youtube' && !c.name ? 'YouTube' : c.name;
@@ -14,8 +14,8 @@ export function sourceSummary(c: Connection) {
 }
 export const SourceStatus = ({ c }: { c: Connection }) => <span className="st-status"><i className={c.configured ? 'ok' : 'warn'} />{c.configured ? 'Connected' : 'Setup needed'}</span>;
 
-export default function SourceList({ connections, busy, onTest, onEdit, onCategories, onPlexOptions, onBrowse, onDelete }: {
-  connections: Connection[]; busy: boolean;
+export default function SourceList({ connections, busy, rows, after, onTest, onEdit, onCategories, onPlexOptions, onBrowse, onDelete }: {
+  connections: Connection[]; busy: boolean; rows?: ReactNode; after?: ReactNode;
   onTest: (c: Connection) => Promise<void>; onEdit: (c: Connection) => Promise<void>; onCategories: (c: Connection) => void;
   onPlexOptions: (c: Connection, mode: 'servers' | 'profiles') => Promise<void>; onBrowse: (c: Connection) => void; onDelete: (c: Connection) => void;
 }) {
@@ -25,7 +25,7 @@ export default function SourceList({ connections, busy, onTest, onEdit, onCatego
     const own = !open.shared;
     const google = open.type === 'drive' || open.type === 'youtube' && open.authMode === 'oauth' && !open.googleDeviceSignIn;
     return <>
-      <button type="button" className="st-back" onClick={() => setOpenId(null)}><ChevronLeft aria-hidden="true" />All sources</button>
+      <BackButton label="All sources" onClick={() => setOpenId(null)} />
       <Group title={sourceName(open)} foot={own ? undefined : 'The server owner manages this source.'}>
         <LinkRow title="Browse" sub={sourceSummary(open) || undefined} leading={<SourceLogo type={open.type} />} onClick={() => onBrowse(open)} />
         {own && !open.builtIn && <>
@@ -43,15 +43,19 @@ export default function SourceList({ connections, busy, onTest, onEdit, onCatego
       </Group>
     </>;
   }
-  return <Group title="Your sources" foot={connections.some(c => ['xtream', 'm3u'].includes(c.type)) ? 'All IPTV connections appear together in one library.' : undefined}>
+  return <><Group title="Your sources" foot={connections.some(c => ['xtream', 'm3u'].includes(c.type)) ? 'All IPTV connections appear together in one library.' : undefined}>
     {connections.map(c => <LinkRow key={c.id} title={sourceName(c)} sub={sourceSummary(c) || undefined} leading={<SourceLogo type={c.type} />}
       value={<SourceStatus c={c} />} onClick={() => setOpenId(c.id)} />)}
     {!connections.length && <div className="tp-li"><span className="grow"><span>No sources yet.</span></span></div>}
-  </Group>;
+    {rows}
+  </Group>{after}</>;
 }
 
-export function ServiceRows({ onAdd, canUseLocal }: { onAdd: (type: string) => void; canUseLocal: boolean }) {
-  return <Group title="Add on this screen">
-    {services.filter(s => s.id !== 'crunchyroll' && (s.id !== 'local' || canUseLocal)).map(s => <LinkRow key={s.id} title={s.name} sub={s.subtitle} leading={<SourceLogo type={s.id} />} onClick={() => onAdd(s.id)} />)}
+export function AddSource({ onAdd, canUseLocal, first }: { onAdd: (type: string) => void; canUseLocal: boolean; first?: ReactNode }) {
+  return <Group title="Add a source">
+    {first}
+    <div className="st-tiles">
+      {services.filter(s => s.id !== 'crunchyroll' && (s.id !== 'local' || canUseLocal)).map(s => <button type="button" key={s.id} aria-label={`Add ${s.name}`} onClick={() => onAdd(s.id)}><SourceLogo type={s.id} />{s.name}</button>)}
+    </div>
   </Group>;
 }

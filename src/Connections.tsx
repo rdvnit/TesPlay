@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 const StremioConnectionDialog = lazy(() => import("./StremioConnectionDialog"));
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { ArrowUpRight, Cable, Plus, Smartphone } from 'lucide-react';
 import { api, errorMessage } from "./api";
 import { Busy } from "./components";
@@ -14,7 +14,7 @@ import type { PlexPin, PlexServer, PlexProfile } from './plex-connection';
 import PhoneSetupDialog from './PhoneSetupDialog';
 import RemoveConnectionDialog from './RemoveConnectionDialog';
 import IptvCategoryDialog from './IptvCategoryDialog';
-import SourceList, { ServiceRows } from './settings/SourceRows';
+import SourceList, { AddSource } from './settings/SourceRows';
 export default function Connections({
   connections,
   onRefresh,
@@ -25,7 +25,8 @@ export default function Connections({
   onSignIn,
   embedded = false,
   layout = 'page',
-  showServices = true,
+  sourceRows,
+  addFirst,
 }: {
   connections: Connection[];
   onRefresh: () => Promise<void>;
@@ -36,7 +37,8 @@ export default function Connections({
   onSignIn: () => void;
   embedded?: boolean;
   layout?: 'page' | 'sheet';
-  showServices?: boolean;
+  sourceRows?: ReactNode;
+  addFirst?: ReactNode;
 }) {
   const sheet = layout === 'sheet';
   const [adding, setAdding] = useState<string | null>(initialType || null),
@@ -240,7 +242,7 @@ export default function Connections({
         </div>
       )}
       {!sheet && connections.some(c => ['xtream','m3u'].includes(c.type)) && <div className="iptv-bundle-notice"><span>All IPTV connections appear together in one library.</span><button className="button ghost small" onClick={() => beginAdd('xtream')}><Plus size={16}/>Add IPTV connection</button></div>}
-      {sheet ? <SourceList connections={connections} busy={busy} onBrowse={onBrowse} onEdit={editConnection} onCategories={setCategoryConnection}
+      {sheet ? <SourceList connections={connections} busy={busy} rows={sourceRows} after={<AddSource onAdd={beginAdd} canUseLocal={capabilities.canUseLocal} first={addFirst}/>} onBrowse={onBrowse} onEdit={editConnection} onCategories={setCategoryConnection}
         onDelete={setDeleting} onPlexOptions={plexOptions} onTest={c => run(async () => {
           const result = await api<{ message: string }>(`/connections/${c.id}/test`, {});
           setNotice(result.message);
@@ -249,7 +251,7 @@ export default function Connections({
           const result = await api<{ message: string }>(`/connections/${c.id}/test`, {});
           setNotice(result.message);
         })}/>}
-      {sheet ? showServices && <ServiceRows onAdd={beginAdd} canUseLocal={capabilities.canUseLocal}/> : <ConnectionServices preview={preview} onSignIn={onSignIn} onAdd={beginAdd} canUseLocal={capabilities.canUseLocal}/>}
+      {!sheet && <ConnectionServices preview={preview} onSignIn={onSignIn} onAdd={beginAdd} canUseLocal={capabilities.canUseLocal}/>}
       {categoryConnection && <IptvCategoryDialog key={categoryConnection.id} connection={categoryConnection} onClose={() => setCategoryConnection(null)} onSaved={onRefresh}/>}
       {adding === "stremio" && <Suspense fallback={<Busy label="Opening Stremio…"/>}><StremioConnectionDialog connection={editing} preview={preview} onClose={close} onSignIn={onSignIn} onChanged={onRefresh}/></Suspense>}
       {adding && adding !== "stremio" && <ConnectionEditor key={`${editing?.id || 'new'}:${adding}`} adding={adding} editing={editing} editConfig={editConfig} configuredFields={configuredFields}
