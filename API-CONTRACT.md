@@ -214,3 +214,6 @@ Errors are `{error}` with: 409 no key ("Add an OpenSubtitles API key in Settings
   - `POST /api/youtube/:connectionId/home/sign-in/poll {}` → `{status:"pending",interval}`, `{status:"denied"}`, `{status:"expired"}` or `{status:"ok"}`.
   - `DELETE /api/youtube/:connectionId/home/sign-in` signs out and revokes the token; with `?cancel=1` it only drops the waiting code.
   - `GET /api/youtube/:connectionId/home?pageToken=&refresh=1` → `{items:MediaItem[],nextPageToken}`. 409 means sign in, 410 means the page token (15 minutes) expired, 502 means YouTube changed its answer. The first page is kept for 5 minutes.
+- `GET /api/youtube/skips/:videoId` → `{segments:[{kind:"sponsor",category,start,end}]}`; any signed-in account, 30 per minute, 400 for a bad ID, empty list when SponsorBlock fails.
+- Playback responses may add `skips:[{kind:"intro"|"credits",start,end}]` in seconds, and for YouTube `youtubeId` and `subtitles`.
+- Linked screens, for full sessions of one account (403 on a phone remote): `POST /api/linked-screens/here|share|join|beat|control|invite|remove|leave`, each with `{tab,kind}`. State lives in memory. Changes also arrive as `linked` events on `/api/remote/events`.

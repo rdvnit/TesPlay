@@ -82,6 +82,7 @@ button.ps-row:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); 
 button.ps-row:disabled { opacity: 0.4; cursor: default; }
 .ps-row + .ps-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: var(--divider); }
 .ps-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-lbl small { position: static; display: block; margin-top: 1px; overflow: hidden; font-size: 12px; font-weight: 500; line-height: 16px; text-overflow: ellipsis; color: var(--sub); }
 .ps-val { flex: 0 1 auto; min-width: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; color: var(--value); font: var(--t-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ps-ck { width: 20px; height: 20px; flex: none; color: var(--tint); }
 .ps-chev { width: 16px; height: 16px; flex: none; color: var(--faint); }

@@ -487,7 +487,7 @@ export default function App() {
     return () => {controller.abort(); window.clearInterval(timer);};
   }, [roomId, signedIn, player, showToast,remoteMode,approval]);
   const following = useLinkedPlayback({
-    identity: signedIn && !remoteMode && !approval && !fatal ? `${auth?.user?.id}:${auth?.activeProfileId}` : "",
+    identity: signedIn && !needsProfile && !remoteMode && !approval && !fatal ? `${auth?.user?.id}:${auth?.activeProfileId}` : "",
     rear: rearScreen, player, sourceId: playerSettings.sourceId,
     onOpen: (item, sourceId) => {
       const known = [...rawLibrary.progress.map(p => p.item), ...rawLibrary.favorites, ...(rawLibrary.queue || [])].find(entry => itemKey(entry) === itemKey(item));

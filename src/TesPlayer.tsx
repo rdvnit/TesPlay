@@ -16,7 +16,7 @@ import { createTesPlayerEngine, loadSubtitleResource, parseSubtitles, activeCues
 import { subtitleFileLanguage, subtitleText } from '../shared/subtitle-text.js';
 import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
 import type { PlayerEngine, PlayerSnapshot, PlayerCommand, PlayerSubtitleCue } from '@canvas-stream-player/contracts';
-import type { MediaItem, Playback, PlayerPreferences, SkipSegment } from './types';
+import type { MediaItem, Playback, PlayerPreferences } from './types';
 import { defaultPlayerPreferences, preferredSubtitleTrack } from './player-preferences';
 import { createTesPlayAdapter, TesPlaySourceError } from './tesplayer-adapter';
 import {startPlexPlaybackHeartbeat} from './plex-playback-heartbeat';

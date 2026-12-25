@@ -9,7 +9,7 @@ const source = readFileSync(new URL('../src/skip-segments.ts', import.meta.url),
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const { activeSkip, beforeCredits } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
-const T = 10_000_000, HOST = 'http://192.0.2.40:8096', USER = 'e'.repeat(32), FILM = 'a'.repeat(32);
+const T = 10_000_000, HOST = 'http://10.20.30.41:8096', USER = 'e'.repeat(32), FILM = 'a'.repeat(32);
 const on = { showSkipButtons: true, sponsorSegments: 'off' };
 const at = (segments, position, preferences = on, context = {}) => activeSkip(segments, position, preferences, { duration: 1000, hasNext: true, ...context });
 

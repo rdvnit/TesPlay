@@ -147,6 +147,8 @@ test('a kids profile reaches only listed routes, however the address is written'
     ['/settings', { preferences: { autoPlayNext: false } }, 'PATCH'], ['/processing/policy', {}, 'PATCH'], ['/free-tv', { enabled: false }, 'PUT'], ['/remote/screen/open', {}], ['/not/known/yet'],
   ]) assert.equal((await kid(path, body, method)).status, 403, `${method || (body ? 'POST' : 'GET')} ${path}`);
   assert.equal(f.store.db.prepare('SELECT COUNT(*) AS n FROM connections').get().n, 0);
+  assert.equal((await kid('/linked-screens/here', { tab: 'a'.repeat(32), kind: 'ipad', watching: false })).status, 200);
+  assert.equal((await kid('/youtube/skips/not-an-id')).status, 400);
   assert.equal((await fetch(`${f.base}/api/health`)).status, 200, 'the gate ignores requests without a session');
 });
 
