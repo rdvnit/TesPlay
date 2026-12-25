@@ -95,7 +95,10 @@ export type PlaybackSettings = { audioTrackId?: string; subtitleTrackId?: string
 export type PlaybackChoice = { id: string; label: string; language?: string; codec?: string; selected?: boolean };
 export type StreamChoice = { id: string; label: string; description?: string; addon: string; unavailable?: boolean; unavailableReason?: string };
 export type PlaybackOptions = { item?: MediaItem; audio: PlaybackChoice[]; subtitles: PlaybackChoice[]; qualities: PlaybackChoice[]; sources?: StreamChoice[]; note?: string; directPlay?: boolean };
+export type SkipSegment = { kind: "intro" | "credits" | "sponsor"; start: number; end: number; category?: string };
 export type Playback = {
+  youtubeId?: string;
+  skips?: SkipSegment[];
   defaults?: PlayerPreferences;
   provider?: "plex" | "youtube" | "stremio" | "channels" | "jellyfin" | "emby" | "silo" | "freetv";
   directPlay?: boolean;

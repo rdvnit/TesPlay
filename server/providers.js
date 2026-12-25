@@ -902,6 +902,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       isLive: resolved.isLive,
       streamKind: resolved.audio ? "dual-input" : "direct-file",
       provider: "youtube",
+      youtubeId: videoId,
       youtubeSizes: resolved.sizes || [],
       ...(resolved.picture ? { youtubePicture: resolved.picture } : {}),
       ...(options.height ? { youtubeHeight: options.height } : {}),

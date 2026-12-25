@@ -7,24 +7,27 @@ export type ScreenPreferences = {
   showPassengerReminder: boolean;
   carAudioControls: boolean;
   holdToSpeedUp: boolean;
+  showSkipButtons: boolean;
+  sponsorSegments: 'off' | 'button' | 'auto';
   skipSeconds: 5 | 10 | 15 | 30;
   subtitleSize: 75 | 100 | 125 | 150 | 200;
   subtitleColor: 'white' | 'yellow';
   subtitleBackground: 'dark' | 'light' | 'none';
 };
 
+export const SPONSOR_SEGMENTS = ['off', 'button', 'auto'] as const;
 export const SKIP_SECONDS = [5, 10, 15, 30] as const;
 export const SUBTITLE_SIZES = [75, 100, 125, 150, 200] as const;
 export const SUBTITLE_COLORS = ['white', 'yellow'] as const;
 export const SUBTITLE_BACKGROUNDS = ['dark', 'light', 'none'] as const;
-const choices: Record<string, readonly unknown[]> = { skipSeconds: SKIP_SECONDS, subtitleSize: SUBTITLE_SIZES, subtitleColor: SUBTITLE_COLORS, subtitleBackground: SUBTITLE_BACKGROUNDS };
+const choices: Record<string, readonly unknown[]> = { sponsorSegments: SPONSOR_SEGMENTS, skipSeconds: SKIP_SECONDS, subtitleSize: SUBTITLE_SIZES, subtitleColor: SUBTITLE_COLORS, subtitleBackground: SUBTITLE_BACKGROUNDS };
 
 export const SCREEN_PREFERENCES_KEY = 'tesplay:screen-preferences';
 export const SCREEN_PREFERENCES_CHANGE = 'tesplay:screen-preferences-change';
 export const PASSENGER_NOTICE_KEY = 'tesplay:passenger-notice-shown';
 export const defaultScreenPreferences: Readonly<ScreenPreferences> = Object.freeze({
   showStats: false, playNextEpisode: true, keepPlayingForPassengers: true, showPassengerReminder: true, carAudioControls: true,
-  holdToSpeedUp: false, skipSeconds: 10, subtitleSize: 100, subtitleColor: 'white', subtitleBackground: 'dark',
+  holdToSpeedUp: false, showSkipButtons: true, sponsorSegments: 'off', skipSeconds: 10, subtitleSize: 100, subtitleColor: 'white', subtitleBackground: 'dark',
 });
 
 const local = (): Store | undefined => { try { return globalThis.localStorage; } catch { return undefined; } };
