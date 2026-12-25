@@ -38,7 +38,7 @@ The logos in `src/assets/sources` show which service a source belongs to. They a
 
 - Channels DVR, Crunchyroll, Emby, Google Drive, Jellyfin, Plex, Silo and YouTube: [selfh.st icons](https://selfh.st/icons/), offered under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dark square behind the Plex logo is removed, because TesPlay draws its own.
 - Stremio: [Simple Icons](https://simpleicons.org), released under CC0 1.0, in Stremio's own purple with a white play symbol.
-- IPTV has no logo of its own and uses the TV symbol from [Lucide](https://lucide.dev), released under the ISC license.
+- IPTV has no logo of its own and uses the TV symbol from [Lucide](https://lucide.dev), and local files use its folder symbol. Both are released under the ISC license.
 
 ## TMDB
 
