@@ -79,9 +79,9 @@ test('ceiling: chosen size, then screen limit, then owner default, then screen c
 });
 
 test('playback options are validated at the boundary', () => {
-  assert.deepEqual(youtubeOptions({}), { height: undefined, maxHeight: undefined, screenProfile: undefined, codecs: [], audioLanguage: undefined });
+  assert.deepEqual(youtubeOptions({}), { height: undefined, maxHeight: undefined, screenProfile: undefined, codecs: [], audioLanguage: undefined, subtitleLanguage: undefined });
   assert.deepEqual(youtubeOptions({ height: '360', maxHeight: '480', screenProfile: 'newer', codecs: 'VP9,hevc,av1,vp9', audioLanguage: 'pt-BR' }),
-    { height: 360, maxHeight: 480, screenProfile: 'newer', codecs: ['vp9', 'av1'], audioLanguage: 'pt-BR' });
+    { height: 360, maxHeight: 480, screenProfile: 'newer', codecs: ['vp9', 'av1'], audioLanguage: 'pt-BR', subtitleLanguage: undefined });
   assert.equal(youtubeOptions({ screenProfile: 'unknown' }).screenProfile, undefined);
   for (const query of [{ height: '2160' }, { maxHeight: '360' }, { height: ['720', '480'] }, { audioLanguage: 'english please' }, { codecs: ['vp9'] }])
     assert.throws(() => youtubeOptions(query), { status: 400 });

@@ -2,6 +2,7 @@ import http from "node:http";
 import { readArtwork } from "./title-artwork.js";
 import { subtitleText } from "../shared/subtitle-text.js";
 import { webUrl } from "./text.js";
+import { cleanCaptions } from "./youtube-captions.js";
 import https from "node:https";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -9,7 +10,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 
 class PinnedHttpAgent extends http.Agent { getName(options) { return `${super.getName(options)}:${options.validatedAddress}`; } }
@@ -430,7 +431,7 @@ export function createArtworkCache({ maxBytes = 32 * 1024 * 1024, maxItem = 1024
   };
 }
 
-export function createMediaService(ctx, { requestRemote: requestArtwork = requestRemote } = {}) {
+export function createMediaService(ctx, { requestRemote: requestInjected = requestRemote } = {}) {
   const artworkCache = createArtworkCache();
   const accounts = new Map();
   let nextSweep = 0;
@@ -551,6 +552,22 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
     if (item.headers === "plex") item.headers = ctx.plexArtworkHeaders(req, connection);
     touch(req.params.token);
     return {item, connection};
+  }
+  async function youtubeCaptions(item, signal, onSocket) {
+    if (item.captionText || item.captionRetry > Date.now()) return item.captionText;
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+    try {
+      const upstream = await requestInjected(item.url, { headers: item.headers, allowedPrivateHosts: [], timeout: 8000, signal: limit, onSocket });
+      if (upstream.statusCode !== 200) {
+        upstream.resume();
+        throw providerError("YouTube did not send these subtitles.", 502);
+      }
+      const text = await readBody(addAbortSignal(limit, upstream), 10 * 1024 * 1024);
+      return item.captionText = cleanCaptions(text, { automatic: item.captions === "automatic" });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      item.captionRetry = Date.now() + 15000;
+    }
   }
   async function heartbeatHandler(req, res, next) {
     const controller = new AbortController();
@@ -680,11 +697,16 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
           socket.once("close", () => socketOwners.get(socket)?.sockets?.delete(socket));
         }
       };
+      if (item.captions) {
+        const captions = await youtubeCaptions(item, controller.signal, retainSocket);
+        if (!captions) res.set("X-TesPlay-Captions", "unavailable");
+        return res.type("text/vtt").send(captions || "WEBVTT\n");
+      }
       let artworkKey, picture, upstream, brief = false;
       const open = async (source, timeout) => {
         artworkKey = item.kind === "artwork" && req.method === "GET" && !req.headers.range ? artworkCache.key(source) : undefined;
         picture = artworkKey && artworkCache.open(artworkKey);
-        return picture || await (item.kind === "artwork" ? requestArtwork : requestRemote)(source.url, {
+        return picture || await (item.kind === "artwork" ? requestInjected : requestRemote)(source.url, {
           headers: source.headers,
           allowedPrivateHosts: source.allowedPrivateHosts,
           timeout,

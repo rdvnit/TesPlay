@@ -886,7 +886,9 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     const controller = new AbortController();
     req.res.once("close", () => { if (!req.res.writableEnded) controller.abort(); });
     const options = youtubeOptions(req.query);
-    options.audioLanguage ??= ctx.playerPreferences?.(req)?.audioLanguage || undefined;
+    const preferences = ctx.playerPreferences?.(req);
+    options.audioLanguage ??= preferences?.audioLanguage || undefined;
+    options.subtitleLanguage ??= preferences?.subtitleLanguage || undefined;
     const resolved = await resolveYouTube(videoId, controller.signal, options);
     const register = (resource) => media.register(req, c, {
       url: resource.url, headers: resource.headers, kind: resource.hls ? "hls" : "video",
@@ -908,6 +910,8 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       youtubeSizes: resolved.sizes || [],
       ...(resolved.picture ? { youtubePicture: resolved.picture } : {}),
       ...(options.height ? { youtubeHeight: options.height } : {}),
+      subtitles: (resolved.subtitles || []).map(({ id, url, headers, label, language, automatic }) => ({ id, label, language,
+        url: media.register(req, c, { url, headers, kind: "subtitle", captions: automatic ? "automatic" : "human" }) })),
     };
   }
   const youtubeLimit = rateLimit({ windowMs: 60000, limit: 10, keyGenerator: (req) => req.user.id, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "Too many YouTube requests. Try again in a minute." } });

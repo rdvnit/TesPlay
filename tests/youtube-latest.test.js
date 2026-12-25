@@ -144,12 +144,12 @@ test('YouTube playback passes size, screen and audio choices to the resolver and
   const base = `http://127.0.0.1:${server.address().port}/api`;
 
   const playback = await (await fetch(`${base}/playback?connectionId=1&itemId=abcdefghijk&kind=video&height=720&screenProfile=older&codecs=vp9`)).json();
-  assert.deepEqual(received[0], { height: 720, maxHeight: undefined, screenProfile: 'older', codecs: ['vp9'], audioLanguage: 'nl' });
+  assert.deepEqual(received[0], { height: 720, maxHeight: undefined, screenProfile: 'older', codecs: ['vp9'], audioLanguage: 'nl', subtitleLanguage: undefined });
   assert.deepEqual(playback.youtubeSizes, [{ height: 1080, fps: 30 }, { height: 720, fps: 30 }]);
   assert.deepEqual(playback.youtubePicture, { height: 720, fps: 30, codec: 'avc1' });
   assert.equal(playback.youtubeHeight, 720);
   const linked = await (await fetch(`${base}/youtube/resolve/abcdefghijk?maxHeight=1080&audioLanguage=en`)).json();
   assert.equal(linked.youtubeHeight, undefined);
-  assert.deepEqual(received[1], { height: undefined, maxHeight: 1080, screenProfile: undefined, codecs: [], audioLanguage: 'en' });
+  assert.deepEqual(received[1], { height: undefined, maxHeight: 1080, screenProfile: undefined, codecs: [], audioLanguage: 'en', subtitleLanguage: undefined });
   assert.equal((await fetch(`${base}/playback?connectionId=1&itemId=abcdefghijk&kind=video&height=2160`)).status, 400);
 });

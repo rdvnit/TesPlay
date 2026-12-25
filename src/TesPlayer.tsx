@@ -20,7 +20,7 @@ import type { MediaItem, Playback, PlayerPreferences, SkipSegment } from './type
 import { defaultPlayerPreferences, preferredSubtitleTrack } from './player-preferences';
 import { createTesPlayAdapter, TesPlaySourceError } from './tesplayer-adapter';
 import {startPlexPlaybackHeartbeat} from './plex-playback-heartbeat';
-import { releasePlayback, resolvePlayback, serverSeek, serverVod, titleSnapshot } from './playback-selection';
+import { mediaAddress, releasePlayback, resolvePlayback, serverSeek, serverVod, titleSnapshot } from './playback-selection';
 import { mediaServerNames } from './media-servers';
 import { codecKey, mediaCapabilities, screenInfo, warmPlayer } from './screen-capabilities';
 import { failureStep, nativeFallbackUrl, sourceReachable } from './native-fallback';
@@ -118,6 +118,8 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
   const [online, setOnline] = useState<{ results?: OnlineSubtitle[]; error?: string; picking?: number }>({});
   const [onlineCues, setOnlineCues] = useState<{ cues: PlayerSubtitleCue[]; label: string } | null>(null);
   const [subtitleDelay, setSubtitleDelay] = useState(0);
+  const [refusedCaptions, setRefusedCaptions] = useState<string[]>([]);
+  const youtube = playback.provider === 'youtube';
   const [shiftedCues, setShiftedCues] = useState<{ trackId: string; cues: PlayerSubtitleCue[] | null } | null>(null);
   const [embedded, setEmbedded] = useState<EmbeddedCueStore | null>(null);
   const [embeddedTrack, setEmbeddedTrack] = useState<number | null>(null);
@@ -283,7 +285,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
         const adapter = await createTesPlayAdapter(playback, options.current.item, controller.signal, options.current.plexCompatibility, embeddedSubtitles);
         if (controller.signal.aborted || !canvas.current) return;
         const audioContext = getAudioContext();
-        active = createTesPlayerEngine({ canvas: canvas.current, capabilities, services: adapter.services, audioContext, dependencies: { fetch: adapter.fetch }, endLiveAtStreamEnd: !!vod,
+        active = createTesPlayerEngine({ canvas: canvas.current, capabilities, services: adapter.services, audioContext, dependencies: { fetch: youtube ? (input, init) => adapter.fetch(input, init).then(response => { const refused = response.headers.get('x-tesplay-captions') === 'unavailable', url = mediaAddress(input); setRefusedCaptions(urls => refused === urls.includes(url) ? urls : refused ? [...urls, url] : urls.filter(other => other !== url)); return response; }) : adapter.fetch }, endLiveAtStreamEnd: !!vod,
           policy: { ...DEFAULT_PLAYER_POLICY, ...playbackBufferLimits(navigator.userAgent), directProbeTimeoutMs: 10000, progressTimeoutMs: 30000, softStallMs: 30000, hardStallMs: 90000, startupTimeoutMs: { direct: 30000, provider: 60000, compatibility: 120000 } },
         });
         engine.current = active;
@@ -441,7 +443,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     const now=performance.now();if(lastTap.current.side===side && now-lastTap.current.time<350){lastTouchSeek.current=now;skip(side);lastTap.current={time:0,side:''};}else lastTap.current={time:now,side};
   };
   useEffect(()=>{
-    if(panel!=='online'&&panel!=='av')return;
+    if(youtube||panel!=='online'&&panel!=='av')return;
     if(panel==='av'&&online.results)return;
     const controller=new AbortController();
     setOnline({});
@@ -449,7 +451,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     void hash.then(value => { if (!controller.signal.aborted) fileHashes.current = { url: playback.url, hash: Promise.resolve(value) }; });
     hash.then(value => searchOnlineSubtitles(item,controller.signal,value)).then(results=>setOnline({results}),error=>{if(!controller.signal.aborted)setOnline({error:errorMessage(error)});});
     return()=>controller.abort();
-  },[panel,item.id,item.type,item.title,item.subtitle,item.year,item.seasonNumber,item.episodeNumber]);
+  },[panel,youtube,item.id,item.type,item.title,item.subtitle,item.year,item.seasonNumber,item.episodeNumber]);
   const pickOnline=async(s:OnlineSubtitle)=>{
     setOnline(o=>({...o,error:undefined,picking:s.fileId}));
     try{
@@ -654,7 +656,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
             </div>
           </section>}
           {(panel === 'size' || panel === 'audio' || panel === 'av' || panel === 'speed' || panel === 'source') && (() => {
-            const query = subtitleQuery.trim().toLowerCase();
+            const query = youtube ? '' : subtitleQuery.trim().toLowerCase();
             const tracks = (snapshot?.subtitleTracks || []).filter(track => !query || `${track.label} ${track.language || ''} ${languageLabel(track.language)}`.toLowerCase().includes(query));
             const copies = item.alternates || [];
             const tabs = [...(copies.length && onNavigate ? [['source', 'Source', false]] as const : []), ['size', 'Quality', !snapshot], ['audio', 'Audio', !snapshot?.audioTracks.length], ['av', 'Subtitles', !snapshot], ['speed', 'Speed', speedLocked]] as const;
@@ -690,22 +692,22 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
                 </>}
                 {panel === 'audio' && <div className="zs-group" role="menu">{snapshot?.audioTracks.length ? snapshot.audioTracks.map(track => choice(track.id, [languageFlag(track.language || track.label), trackName(track) || 'Audio'].filter(Boolean).join(' '), snapshot.selectedAudioTrackId === track.id, () => { setPanel(null); void dispatch({ type: 'select-audio-track', trackId: track.id }); }, busy)) : <p className="ps-note">This source has one audio track.</p>}</div>}
                 {panel === 'av' && (() => {
-                  const onlineList = (online.results || []).filter(result => !query || `${languageLabel(result.language)} ${result.release}`.toLowerCase().includes(query));
+                  const onlineList = (!youtube && online.results || []).filter(result => !query || `${languageLabel(result.language)} ${result.release}`.toLowerCase().includes(query));
                   const builtIn = (embedded?.header.tracks || []).filter(track => !query || `${track.name || ''} ${track.language || ''} ${languageLabel(languageKey(track.language || ''))}`.toLowerCase().includes(query));
                   const keys = [...new Set([...groups.map(([key]) => key), ...builtIn.map(track => languageKey(track.language || '')), ...onlineList.map(result => languageKey(result.language))])]
                     .sort((a, b) => languageLabel(a).localeCompare(languageLabel(b)));
                   return <>
-                    <label className="ps-search"><Search aria-hidden="true" /><input type="search" value={subtitleQuery} onChange={event => setSubtitleQuery(event.target.value)} placeholder="Search language…" aria-label="Search subtitle languages" /></label>
+                    {!youtube && <><label className="ps-search"><Search aria-hidden="true" /><input type="search" value={subtitleQuery} onChange={event => setSubtitleQuery(event.target.value)} placeholder="Search language…" aria-label="Search subtitle languages" /></label>
                     <div className="zs-group">
                       <label className="ps-row ps-upload">{ico(<Upload />)}<span className="ps-lbl">Upload subtitle file<small>.srt or .vtt</small></span>
                         <input type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; void file.arrayBuffer().then(data => { const text = subtitleText(data, subtitleFileLanguage(file.name)); const cues = parseSubtitles(text, /^\uFEFF?WEBVTT/.test(text.trimStart()) || /\.vtt$/i.test(file.name) ? 'webvtt' : 'srt'); setLocalCues(cues); setOnlineCues({ cues, label: file.name }); useOwnCues(); void dispatch({ type: 'select-subtitle-track', trackId: null }); }); }} /></label>
                       <button type="button" className="ps-row" onClick={() => { setPasteCaptions(true); setPanel(null); }}>{ico(<ClipboardPaste />)}<span className="ps-lbl">Paste subtitle text</span></button>
                       <button type="button" className="ps-row" onClick={() => setPanel('online')}>{ico(<Search />)}<span className="ps-lbl">Search OpenSubtitles<small>{online.error ? 'Unavailable' : !online.results ? 'Searching…' : online.results.length ? `${online.results.length} found online` : 'Nothing found in your languages'}</small></span></button>
-                    </div>
-                    <div className="zs-group" role="menu">
+                    </div></>}
+                    {youtube && !keys.length ? <p className="ps-note">This video has no subtitles.</p> : <div className="zs-group" role="menu">
                       {choice('off', 'Off', !subtitlesOn, () => void chooseSubtitle(null))}
                       {!!localCues.length && choice('local', onlineCues?.cues === localCues ? onlineCues.label : 'Your subtitles', localCaptions, useOwnCues)}
-                    </div>
+                    </div>}
                     <div className="zs-group">
                       {subtitlesOn && <div className="ps-row ps-delay"><span className="ps-lbl">Timing<small aria-live="polite">{fixedTiming ? 'This track cannot be moved' : subtitleDelayLabel(subtitleDelay)}</small></span>
                         <Button small aria-label="Show subtitles earlier" disabled={fixedTiming} onClick={() => setSubtitleDelay(value => clampSubtitleDelay(value - SUBTITLE_DELAY_STEP))}><Minus aria-hidden="true" /></Button>
@@ -732,7 +734,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
                             <span className="ps-lbl">{embeddedName(track)}<small>{['Built into this file', track.forced ? 'Forced' : '', track.hearingImpaired ? 'SDH' : ''].filter(Boolean).join(' · ')}</small></span>{!localCaptions && embeddedTrack === track.number && <Check className="ps-ck" aria-hidden="true" />}
                           </button>)}
                           {open && inVideo.map(track => <button key={track.id} type="button" className="ps-row ps-sub" role="menuitemradio" aria-checked={!localCaptions && snapshot?.selectedSubtitleTrackId === track.id} onClick={() => void chooseSubtitle(track.id)}>
-                            <span className="ps-lbl">{track.label || languageLabel(key)}<small>In this video</small></span>{!localCaptions && snapshot?.selectedSubtitleTrackId === track.id && <Check className="ps-ck" aria-hidden="true" />}
+                            <span className="ps-lbl">{track.label || languageLabel(key)}<small>{youtube && refusedCaptions.includes(mediaAddress(track.url)) ? 'YouTube did not send these' : track.id.startsWith('youtube-auto-') ? 'Made automatically by YouTube' : track.id.startsWith('youtube-translated-') ? 'Translated automatically by YouTube' : 'In this video'}</small></span>{!localCaptions && snapshot?.selectedSubtitleTrackId === track.id && <Check className="ps-ck" aria-hidden="true" />}
                           </button>)}
                           {open && fromWeb.map(result => <button key={result.fileId} type="button" className="ps-row ps-sub" role="menuitem" title={result.release} disabled={online.picking !== undefined} onClick={() => void pickOnline(result)}>
                             <span className="ps-lbl">{result.release || languageLabel(key)}<small>{online.picking === result.fileId ? 'Loading…' : [result.fileMatch ? 'Matches your file' : '', result.hearingImpaired ? 'SDH' : '', `${result.downloads.toLocaleString()} downloads`, 'OpenSubtitles'].filter(Boolean).join(' · ')}</small></span>
@@ -761,7 +763,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
               <p className="zs-foot">Applies to this screen.</p>
             </div>
           </section>}
-          {panel === 'online' && <section className="zs ps-sheet glass-strong" aria-label="Subtitles online">
+          {panel === 'online' && !youtube && <section className="zs ps-sheet glass-strong" aria-label="Subtitles online">
             {head('Subtitles online', () => setPanel('av'))}
             <div className="zs-scroll">
               {online.error && <p className="ps-note" role="alert">{online.error}</p>}
