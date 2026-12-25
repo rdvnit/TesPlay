@@ -27,6 +27,11 @@ export function mediaLine(item: MediaItem): string {
   return itemLine(item) || (item.source === artTitle(item) ? '' : item.source);
 }
 
+// Under a tile headed by the show name: season, episode and title. Empty when the tile is not such an episode.
+export function episodeCaption(item: MediaItem): string {
+  return item.type === 'episode' && item.subtitle ? itemLine(item) : '';
+}
+
 const kindLabel: Partial<Record<MediaItem['type'], string>> = { movie: 'Movie', series: 'Series', episode: 'Episode', video: 'Video' };
 
 export function categoryName(label?: string): string | undefined {

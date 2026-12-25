@@ -10,6 +10,7 @@ import {
 import { RefreshCw } from "lucide-react";
 import type { MediaItem } from "./types";
 import { LibraryTile } from "./LibraryTile";
+import { artTitle, episodeCaption } from "./home-rows";
 import { animateIn, animateOut, type ModalMotion } from "./design/motion";
 export const ModalCloseContext = createContext<(() => void) | null>(null);
 export const useModalClose = (fallback: () => void) => useContext(ModalCloseContext) ?? fallback;
@@ -143,8 +144,8 @@ export function Card({
   const format = presentation === "continue" || kind === "thumbnail" ? "landscape" : kind === "logo" ? "logo" : "poster";
   const src = format === "landscape" ? item.backdrop || item.poster : item.poster;
   return <LibraryTile item={item} actions={{ onOpen, onFavorite, saved: () => saved }} format={format} src={src}
-    fallback={src !== item.poster ? item.poster : undefined} heading={item.title} progress={progress}
-    caption={[item.unavailable ? "Not on this server" : item.year, item.categoryLabel || item.category || item.source].filter(Boolean).join(" · ")} />;
+    fallback={src !== item.poster ? item.poster : undefined} heading={artTitle(item)} progress={progress}
+    caption={episodeCaption(item) || [item.unavailable ? "Not on this server" : item.year, item.categoryLabel || item.category || item.source].filter(Boolean).join(" · ")} />;
 }
 export function Row({
   title,

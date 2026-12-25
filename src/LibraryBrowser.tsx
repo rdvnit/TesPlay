@@ -8,7 +8,7 @@ import { itemKey } from './types';
 import type { Connection, Library, MediaItem, Starred } from './types';
 import {invalidateHomePreview} from './home-library';
 import { librarySources, unifiedShelves } from './library-browser';
-import { episodeSeasons, episodesForSeason } from './episodes';
+import { episodeSeasons, episodesForSeason, isSeasonListing } from './episodes';
 import { filterYouTubeItems, filterYouTubeShelves } from './youtube-visibility';
 import type { CatalogResult, LibraryMode, LibraryShelf, PlexSection } from './library-browser';
 import { bundleIptvShelves, isIptv } from './iptv-library';
@@ -19,10 +19,10 @@ const saved=(library:Library,item:MediaItem)=>[...library.favorites,...(library.
 const progress=(library:Library,item:MediaItem)=>{const p=library.progress.find(p=>itemKey(p.item)===itemKey(item));return p&&p.duration?p.seconds/p.duration*100:undefined;};
 const starred=(library:Library,s:Starred)=>library.stars?.some(x=>x.connectionId===s.connectionId&&x.kind===s.kind&&x.id===s.id)||false;
 function StarsButton({value,props}:{value:Starred;props:Props}) {const selected=starred(props.library,value);return <button className={`category-star icon-button ${selected?'selected':''}`} aria-label={`${selected?'Unstar':'Star'} ${value.title}`} aria-pressed={selected} onClick={()=>props.onStar(value)}><Star size={16} fill={selected?'currentColor':'none'}/></button>;}
-function Grid({items:rawItems,props,onOpen}:{items:MediaItem[];props:Props;onOpen?:(i:MediaItem)=>void}) {
+function Grid({items:rawItems,props,onOpen,parent}:{items:MediaItem[];props:Props;onOpen?:(i:MediaItem)=>void;parent?:MediaItem}) {
   const details=useContext(MediaDetailsContext);
   const items=filterYouTubeItems(rawItems,props.hideYouTubeShorts||false,props.connections,props.library.progress);
-  if(items.length && items.every(i=>i.type==='episode')) {
+  if(isSeasonListing(items,parent)) {
     const seasons=episodeSeasons(items);
     return <div className="episode-seasons">{seasons.map(season=><section key={season}><h2>Season {season}</h2><div className="episode-grid">{episodesForSeason(items,season).map((item,index)=><div key={itemKey(item)} className="episode-tile"><button className={`episode-number ${item.watched||(progress(props.library,item)||0)>=97?'watched':''}`} title={item.title} aria-label={`Play episode ${item.episodeNumber??index+1}: ${item.title}`} onClick={()=>(onOpen||props.onOpen)(item)}><span>{item.episodeNumber??index+1}</span>{(item.watched||(progress(props.library,item)||0)>=97)&&<small aria-label="Watched">✓</small>}</button>{details&&<button className="episode-info icon-button" aria-label={`Information about ${item.title}`} onClick={()=>details.onDetails(item)}><Info size={16}/></button>}</div>)}</div></section>)}</div>;
   }
@@ -67,7 +67,7 @@ export function SourceBrowser({connection:c,initialParent,initialKind='all',init
       {folders.length>0&&<div className="library-breadcrumbs"><button className="text-button" onClick={()=>{setFolders([]);choose('');}}>Library</button>{folders.map((f,index)=><button className="text-button" key={`${f.id}:${index}`} onClick={()=>{setFolders(a=>a.slice(0,index+1));choose('');}}><ArrowRight size={14}/>{f.title}</button>)}</div>}
       <SearchBox query={draft} onChange={setDraft}/>
       {error&&<div className="form-error" role="alert">{error}</div>}
-      {busy?<Busy/>:visibleItems.length?<Grid items={visibleItems} props={props} onOpen={open}/>:!error&&<Empty title="No titles here">{props.hideYouTubeShorts&&result.items.length?'Short videos are hidden. Change this in Settings or choose another category.':'Choose another category or search.'}</Empty>}
+      {busy?<Busy/>:visibleItems.length?<Grid items={visibleItems} props={props} onOpen={open} parent={parent}/>:!error&&<Empty title="No titles here">{props.hideYouTubeShorts&&result.items.length?'Short videos are hidden. Change this in Settings or choose another category.':'Choose another category or search.'}</Empty>}
       {(page>1||result.hasMore||result.nextPageToken)&&<div className="pagination"><button className="button ghost" disabled={page===1||busy} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/>Previous</button><span>Page {page}</span><button className="button ghost" disabled={busy||!result.hasMore&&!result.nextPageToken} onClick={()=>{if(result.nextPageToken)setTokens(t=>{const a=[...t];a[page]=result.nextPageToken!;return a;});setPage(p=>p+1);}}>Next<ArrowRight size={16}/></button></div>}
     </div>
   </div>;
@@ -114,7 +114,7 @@ function PlexBrowser({connection:c,initialParent,props}:{connection:Connection;i
       <SearchBox query={draft} onChange={setDraft}/>
       {notes.map(note=><p className="form-help" key={note}>{note}</p>)}
       {error&&<div className="form-error" role="alert">{error}</div>}
-      {busy?<Busy label="Loading your Plex library…"/>:visibleHubs.length?visibleHubs.map(h=><Row key={h.id} title={h.title} items={h.items} onOpen={open} onFavorite={props.onFavorite} isSaved={i=>saved(props.library,i)} progress={i=>progress(props.library,i)} more={()=>more(h)}/>):visibleItems.length?<Grid items={visibleItems} props={props} onOpen={open}/>:!error&&<Empty title="No titles in this library">Choose another Plex library or search.</Empty>}
+      {busy?<Busy label="Loading your Plex library…"/>:visibleHubs.length?visibleHubs.map(h=><Row key={h.id} title={h.title} items={h.items} onOpen={open} onFavorite={props.onFavorite} isSaved={i=>saved(props.library,i)} progress={i=>progress(props.library,i)} more={()=>more(h)}/>):visibleItems.length?<Grid items={visibleItems} props={props} onOpen={open} parent={list?undefined:folder}/>:!error&&<Empty title="No titles in this library">Choose another Plex library or search.</Empty>}
       {(page>1||result.hasMore)&&<div className="pagination"><button className="button ghost" disabled={page===1||busy} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page}</span><button className="button ghost" disabled={!result.hasMore||busy} onClick={()=>setPage(p=>p+1)}>Next<ArrowRight size={16}/></button></div>}
     </div>
   </div>;

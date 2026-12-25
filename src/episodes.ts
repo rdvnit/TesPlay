@@ -17,6 +17,12 @@ export function episodeSeasons(items: MediaItem[]): number[] {
   return [...new Set(items.map(item => item.seasonNumber ?? 0))].sort((a, b) => a - b);
 }
 
+// Season headings only make sense inside one series. Lists such as Continue Watching mix episodes of many shows.
+export function isSeasonListing(items: MediaItem[], parent?: MediaItem): boolean {
+  return !!parent && (parent.type === 'series' || !!parent.seriesId) && items.length > 0
+    && items.every(item => item.type === 'episode' && item.seriesId === items[0].seriesId);
+}
+
 export function episodesForSeason(items: MediaItem[], season: number): MediaItem[] {
   return items.filter(item => (item.seasonNumber ?? 0) === season)
     .sort((a, b) => (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));

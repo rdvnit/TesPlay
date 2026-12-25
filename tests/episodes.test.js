@@ -12,7 +12,7 @@ function moduleUrl(path, replacements = {}) {
   }
   return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 }
-const { episodePicker, episodesPath, episodeTitle } = await import(moduleUrl('../src/episodes.ts', {
+const { episodePicker, episodesPath, episodeTitle, isSeasonListing } = await import(moduleUrl('../src/episodes.ts', {
   './types': moduleUrl('../src/types.ts'),
 }));
 const episode = (id, seasonNumber, episodeNumber, connectionId = 'plex') => ({
@@ -73,4 +73,15 @@ test('episode titles drop the provider labels before SxxEyy', () => {
   assert.equal(episodeTitle('Show S1E4: Graveyard Love'), 'Graveyard Love');
   assert.equal(episodeTitle('Pilot'), 'Pilot');
   assert.equal(episodeTitle('Show - S02E03'), 'Show - S02E03');
+});
+
+test('only a series or season groups its episodes by number, never a list that mixes shows', () => {
+  const show = (seriesId, id) => ({ ...episode(id, 1, 3), seriesId });
+  const season = { id: 'season', type: 'folder', title: 'Season 1', source: 'Source', seriesId: 'a' }, series = { id: 'a', type: 'series', title: 'Show', source: 'Source' };
+  assert.equal(isSeasonListing([show('a', '1'), show('a', '2')], season), true);
+  assert.equal(isSeasonListing([show('a', '1')], series), true);
+  assert.equal(isSeasonListing([show('a', '1'), show('b', '2')], season), false);
+  assert.equal(isSeasonListing([show('a', '1'), show('a', '2')]), false);
+  assert.equal(isSeasonListing([show('a', '1')], { id: 'recent', type: 'folder', title: 'Recent', source: 'Source' }), false);
+  assert.equal(isSeasonListing([], series), false);
 });

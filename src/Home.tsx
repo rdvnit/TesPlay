@@ -11,10 +11,10 @@ import ConnectorLogo from './ConnectorLogo';
 import { services } from './catalog';
 import { itemKey } from './types';
 import type { Connection, Library, MediaItem } from './types';
-import { bundleIptvHomeShelves, clearSavedHomePreviews, homeFeatures, keepHomePreview, loadHomeConnection, mergeHomeResult, readHomePreview, writeHomePreview } from './home-library';
+import { bundleIptvHomeShelves, clearSavedHomePreviews, homeFeatures, keepHomePreview, loadHomeConnection, mergeHomeResult, onlyLibraryNames, readHomePreview, writeHomePreview } from './home-library';
 import type { HomeCatalog, HomeResult, HomeShelf } from './home-library';
 import { filterLibraryForYouTubeVisibility, filterYouTubeItems, filterYouTubeShelves } from './youtube-visibility';
-import { artTitle, continueWatching, freeTvItems, heroCopy, libraryShelves, liveNow, recentlyAdded, timeLeft } from './home-rows';
+import { artTitle, continueWatching, episodeCaption, freeTvItems, heroCopy, libraryShelves, liveNow, recentlyAdded, timeLeft } from './home-rows';
 import { Button, MediaTile, RatingChips, RoundButton, Thumb, TitleArt } from './design/ui';
 import { orderRows, readHomeLayout, writeHomeLayout } from './home-layout';
 import HomeCustomize from './HomeCustomize';
@@ -48,7 +48,7 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
     const shown: Record<string, HomeResult> = {}, current = new Set<string>();
     for (const c of connections) try {
       const value = readHomePreview(cacheIdentity, c, library.stars || [], sessionStorage);
-      if (value) current.add(c.id);
+      if (value && !value.incomplete) current.add(c.id);
       const saved = value || (keepPreview ? readHomePreview(cacheIdentity, c, library.stars || [], keepHomePreview(cacheIdentity, localStorage)) : undefined);
       if (saved) shown[c.id] = saved;
     } catch {}
@@ -77,15 +77,19 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
       setPending(requested.map(c => c.id));
     }
     firstSaved.current = null;
-    for (const c of requested) void loadHomeConnection(c, (path, signal) => api<HomeCatalog>(path, undefined, undefined, signal), controller.signal, library.stars || [], force)
+    const retries: number[] = [];
+    const load = (c: Connection, attempt = 1): void => void loadHomeConnection(c, (path, signal) => api<HomeCatalog>(path, undefined, undefined, signal), controller.signal, library.stars || [], force)
       .then(result => { if (!controller.signal.aborted) setResults(previous => {
         const merged=mergeHomeResult(previous[c.id],result);
         try{writeHomePreview(cacheIdentity,c,library.stars||[],merged,sessionStorage);if(keepPreview)writeHomePreview(cacheIdentity,c,library.stars||[],merged,keepHomePreview(cacheIdentity,localStorage));}catch{}
         return JSON.stringify(previous[c.id]) === JSON.stringify(merged) ? previous : { ...previous, [c.id]: merged };
-      }); })
+      });
+        if (!controller.signal.aborted && attempt < 3 && onlyLibraryNames(result)) retries.push(window.setTimeout(() => load(c, attempt + 1), attempt * 20_000));
+      })
       .finally(() => { if (!controller.signal.aborted) setPending(previous => previous.filter(id => id !== c.id)); })
       .catch(() => {});
-    return () => controller.abort();
+    for (const c of requested) load(c);
+    return () => { controller.abort(); retries.forEach(timer => window.clearTimeout(timer)); };
   }, [cacheIdentity, connected, connections, refresh, starredChannelsKey]);
   const youtube = connections.find(c => c.type === 'youtube' && !c.shared && c.configured && c.authMode === 'oauth' && c.oauthAuthorized);
   useEffect(() => {
@@ -130,7 +134,7 @@ export default memo(function Home({ cacheIdentity, keepPreview, connections, lib
     const withInfo = (item: MediaItem, node: ReactNode) => opensDetails(item) ? <div className="lib-tile" key={itemKey(item)}>{node}<button type="button" className="lib-info" aria-label={`Details for ${item.title}`} title="Details" onClick={() => onDetails(item)}><Info aria-hidden="true" /></button></div> : node;
     const tile = (item: MediaItem) => {
       const format = cardFormat(item);
-      return withInfo(item, <MediaTile key={itemKey(item)} title={item.title} heading={artTitle(item)} caption={[item.year, item.categoryLabel || item.source].filter(Boolean).join(' · ')}
+      return withInfo(item, <MediaTile key={itemKey(item)} title={item.title} heading={artTitle(item)} caption={episodeCaption(item) || [item.year, item.categoryLabel || item.source].filter(Boolean).join(' · ')}
         src={format === 'thumbnail' ? item.backdrop || item.poster : item.poster} format={format === 'thumbnail' ? 'landscape' : format}
         progress={format === 'thumbnail' ? progress.get(itemKey(item)) || undefined : undefined} star={format === 'poster' ? starScore(item) : undefined}
         disabled={item.unavailable} onClick={() => tap(item)} label={`${opensDetails(item) ? 'Details for' : item.type === 'folder' ? 'Browse' : 'Play'} ${item.title}`} />);

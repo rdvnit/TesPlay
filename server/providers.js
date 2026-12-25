@@ -630,7 +630,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     );
   }
   function plexItem(req, c, x, token, root = false) {
-    const poster = x.type === "episode" ? x.grandparentThumb || x.parentThumb || x.thumb : x.thumb;
+    const poster = x.type === "episode" ? x.grandparentThumb || x.parentThumb || x.thumb : root ? x.composite || x.thumb : x.thumb;
     const folder =
       root ||
       ["show", "season", "artist", "album"].includes(x.type) ||
@@ -645,7 +645,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       title: cleanText(x.title),
       contentKind: root ? ({show:"series",movie:"movie",artist:"audio"}[x.type]||"movie") : plexAccess(x).type,
       sectionId: String(root ? x.key : x.librarySectionID || ""),
-      artwork: root || ["artist","album","track"].includes(x.type) ? "logo" : "poster",
+      artwork: root ? "thumbnail" : ["artist","album","track"].includes(x.type) ? "logo" : "poster",
       ...(plexBorrowed(req, c) ? {} : {
         resumeSeconds: Math.max(0, Number(x.viewOffset || 0) / 1000),
         watched: ["show","season"].includes(x.type) ? Number(x.leafCount)>0 && Number(x.viewedLeafCount)>=Number(x.leafCount) : Number(x.viewCount||0)>0,

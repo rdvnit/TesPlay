@@ -12,7 +12,7 @@ export function bundleIptvHomeShelves(shelves:HomeShelf[], connections:Connectio
   }
   return result;
 }
-export type HomeResult = { shelves: HomeShelf[]; issues: string[] };
+export type HomeResult = { shelves: HomeShelf[]; issues: string[]; incomplete?: boolean };
 export type HomeCatalog = { items: MediaItem[]; catalogs?: {id:string;name:string;type:string;kind?:string}[]; partial?: boolean; nextOffset?: number | null; channelRows?: {id:string;title:string;items:MediaItem[]}[] };
 type Request = (path: string, signal: AbortSignal) => Promise<HomeCatalog>;
 const message = (e: unknown) => e instanceof Error ? e.message : 'The library could not load.';
@@ -97,10 +97,15 @@ export function homeFeatures(shelves: HomeShelf[]): MediaItem[] {
   return featured;
 }
 
+// Every library of a source failed to load, so all Home can show is their names.
+export const onlyLibraryNames=(result:HomeResult):boolean=>result.shelves.some(s=>s.id===`${s.connectionId}:libraries`);
+
 export function mergeHomeResult(previous:HomeResult|undefined,next:HomeResult):HomeResult {
  if(!previous || !next.issues.length)return next;
  const shelves=new Map(previous.shelves.map(shelf=>[shelf.id,shelf]));
  for(const shelf of next.shelves)shelves.set(shelf.id,shelf);
+ const libraries=[...shelves.keys()].find(id=>id.endsWith(':libraries'));
+ if(libraries&&shelves.size>1)shelves.delete(libraries);
  return {...next,shelves:[...shelves.values()]};
 }
 
@@ -109,14 +114,15 @@ export function readHomePreview(identity:string, c:Connection, stars:Starred[], 
     const saved=JSON.parse(storage.getItem(`tesplay:home:v1:${identity}`)||'{}')[c.id];
     if(saved?.fingerprint!==homePreviewFingerprint(c,stars)||!Array.isArray(saved.result?.shelves))return;
     if(saved.result.shelves.some((s:HomeShelf)=>s.connectionId!==c.id||typeof s.id!=='string'||typeof s.title!=='string'||!Array.isArray(s.items)||s.items.some(i=>typeof i.id!=='string'||typeof i.title!=='string')))return;
-    return {shelves:saved.result.shelves,issues:[]};
+    const incomplete=saved.incomplete||onlyLibraryNames(saved.result);
+    return {shelves:saved.result.shelves,issues:[],...(incomplete?{incomplete:true}:{})};
   } catch { return; }
 }
 export function writeHomePreview(identity:string,c:Connection,stars:Starred[],result:HomeResult,storage:Pick<Storage,'getItem'|'setItem'>):void {
   if(result.issues.length&&!result.shelves.length)return;
   try {
     const key=`tesplay:home:v1:${identity}`,saved=JSON.parse(storage.getItem(key)||'{}');
-    saved[c.id]={fingerprint:homePreviewFingerprint(c,stars),result:{shelves:result.shelves,issues:[]}};
+    saved[c.id]={fingerprint:homePreviewFingerprint(c,stars),result:{shelves:result.shelves,issues:[]},...(result.issues.length&&c.type!=='youtube'?{incomplete:true}:{})};
     const json=JSON.stringify(saved);if(json.length<2_000_000)storage.setItem(key,json);
   } catch {}
 }

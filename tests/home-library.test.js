@@ -175,3 +175,22 @@ test('the saved Home preview outlives the browser session for one profile only a
   assert.equal(read('owner:two'),undefined);save('owner:two');
   clearSavedHomePreviews(storage);assert.deepEqual([...values],[['other','kept']]);
 });
+
+test('a Home preview with failed libraries is shown again but asked for again, and never keeps bare library tiles beside real rows',async()=>{
+  const {readHomePreview,writeHomePreview,mergeHomeResult,onlyLibraryNames}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  const values=new Map(),storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+  const c=connection('plex'),folder={...item('films','folder'),title:'Movies'};
+  const failed=await loadHomeConnection(c,async path=>{if(new URL(path,'https://tesplay.test').searchParams.get('parentId'))throw Error('Timed out');return{items:[folder]};},new AbortController().signal);
+  assert.deepEqual(failed.shelves.map(s=>s.id),['plex:libraries']);assert.equal(onlyLibraryNames(failed),true);
+  writeHomePreview('owner:profile',c,[],failed,storage);
+  assert.equal(readHomePreview('owner:profile',c,[],storage).incomplete,true);
+  const row={id:'plex:films',title:'plex · Movies',connectionId:c.id,items:[item('Actual film')]};
+  assert.deepEqual(mergeHomeResult(failed,{shelves:[row],issues:['TV Shows: Timed out']}).shelves,[row]);
+  assert.equal(onlyLibraryNames({shelves:[row],issues:[]}),false);
+  assert.deepEqual(mergeHomeResult({shelves:[row],issues:[]},failed).shelves,[row]);
+  writeHomePreview('owner:profile',c,[],{shelves:[row],issues:[]},storage);
+  assert.equal(readHomePreview('owner:profile',c,[],storage).incomplete,undefined);
+  const saved=JSON.parse(values.get('tesplay:home:v1:owner:profile'));
+  saved.plex.result.shelves=failed.shelves;values.set('tesplay:home:v1:owner:profile',JSON.stringify(saved));
+  assert.equal(readHomePreview('owner:profile',c,[],storage).incomplete,true);
+});

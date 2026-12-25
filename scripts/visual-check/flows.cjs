@@ -6,7 +6,8 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
   const browse = name => async p => { await source(name)(p); await row(p, 'Browse').click(); await p.waitForTimeout(1500); };
   const add = name => async p => { await click(p, 'Add on this screen instead'); await p.waitForTimeout(200); await row(p, name).click(); await p.waitForTimeout(700); };
   const then = (...steps) => async (p, context) => { for (const step of steps) { await step(p, context); await p.waitForTimeout(350); } };
-  const plexFolder = async p => { await p.locator('.library-sidebar .sidebar-link', { hasText: 'Films' }).first().click({ timeout: 4000 }); await p.waitForTimeout(1200); };
+  const plexSection = name => async p => { await p.locator('.library-sidebar .sidebar-link', { hasText: name }).first().click({ timeout: 4000 }); await p.waitForTimeout(1200); };
+  const plexFolder = plexSection('Films');
   const cover = p => down(p, 'dialog.tp-details .modal-content, dialog.tp-details');
   const coverBy = share => p => p.evaluate(share => { for (const e of document.querySelectorAll('dialog.tp-details, dialog.tp-details *')) if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollTop = (e.scrollHeight - e.clientHeight) * share; return; } }, share);
   const member = async p => { await api(p, '/auth/login', { username: 'guest', password: PASSWORD }); await p.goto(p.url()); await p.waitForTimeout(1500); };
@@ -36,6 +37,8 @@ module.exports = ({ api, button, click, css, row, down, fail, CODE, PASSWORD }) 
     'member-connections': ['?view=connections', member, { own: true }],
     'library-plex': ['?settings=sources', browse('Demo cinema')],
     'library-plex-folder': ['?settings=sources', then(browse('Demo cinema'), plexFolder)],
+    'library-plex-mixed-episodes': ['?settings=sources', then(browse('Demo cinema'), plexSection('TV shows'), plexSection('Continue Watching'))],
+    'home-plex-unavailable': ['?view=home', async p => { await p.getByRole('heading', { name: 'Demo cinema', exact: true }).scrollIntoViewIfNeeded(); await p.waitForTimeout(600); }, { before: p => fail(p, /\/api\/catalog\?.*parentId=[^&]/, 502, { error: 'The provider did not answer in time.' }), fresh: true, expect: true }],
     'library-iptv': ['?settings=sources', browse('Harbor IPTV')],
     'library-jellyfin': ['?settings=sources', browse('Den shelf')],
     'library-local': ['?settings=sources', browse('Test videos')],

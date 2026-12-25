@@ -81,3 +81,9 @@ test('appearance defaults to dark, survives broken storage and follows the syste
   assert.equal(theme.tintFromAverage(200, 120, 60), 'hsl(26 25% 16%)');
   assert.equal(theme.tintFromAverage(-5, 300, 0), 'hsl(120 28% 16%)');
 });
+
+test('episode tiles say which show, season and episode they are', () => {
+  const episode = item('e', { type: 'episode', title: 'The Return', subtitle: 'Highlands', seasonNumber: 2, episodeNumber: 4 });
+  assert.equal(rows.artTitle(episode), 'Highlands'); assert.equal(rows.episodeCaption(episode), 'S2 · E4 · The Return');
+  assert.equal(rows.episodeCaption({ ...episode, subtitle: undefined }), ''); assert.equal(rows.episodeCaption(item('m')), '');
+});

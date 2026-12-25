@@ -35,18 +35,20 @@ const plexShows = Array.from({ length: 14 }, (_, i) => ({ ratingKey: String(300 
 const episodesOf = key => Array.from({ length: 18 }, (_, i) => ({ ratingKey: String(Number(key) * 100 + i), type: 'episode', title: ['Pilot', 'Undertow', 'The Pier', 'What the Harbourmaster Knew About the Missing Boats', 'Salt', 'Homecoming'][i % 6], grandparentRatingKey: key,
   grandparentTitle: plexShows.find(s => s.ratingKey === key)?.title, parentIndex: Math.floor(i / 6) + 1, index: i % 6 + 1, librarySectionID: '2', ...facts(i), thumb: `/slot/${i}`, grandparentThumb: `/slot/${Number(key) % 6}`, grandparentArt: `/slot/${Number(key) % 6}`,
   ...(i === 0 ? { viewCount: 1, lastViewedAt: now() - 2 * hour } : i === 1 && key === '300' ? { viewOffset: 900000, lastViewedAt: now() - hour } : {}), Media: [media(3000 + i, 1080)] }));
+const mixedEpisodes = ['300', '301', '302', '303', '304', '306'].flatMap((key, i) => episodesOf(key).slice(i * 2, i * 2 + 2));
 const page = (url, list) => { const from = Number(url.searchParams.get('X-Plex-Container-Start') || 0), size = Number(url.searchParams.get('X-Plex-Container-Size') || 200); return { Metadata: list.slice(from, from + size), totalSize: list.length }; };
 function plex(url) {
   const p = url.pathname, title = url.searchParams.get('title')?.toLowerCase(), match = list => title ? list.filter(x => x.title.toLowerCase().includes(title)) : list;
   if (p === '/api/v2/pins') return { id: 77, code: 'ABCD' };
   if (p.startsWith('/api/v2/pins/')) return { id: 77, authToken: null };
-  if (p.startsWith('/api/v2/resources')) return [{ name: 'Den server', clientIdentifier: 'den', provides: 'server', accessToken: 'fixture', connections: [{ uri: 'http://192.0.2.30:32400', local: true, protocol: 'http' }] }];
+  if (p.startsWith('/api/v2/resources')) return [{ name: 'Den server', clientIdentifier: 'den', provides: 'server', accessToken: 'fixture', connections: [{ uri: 'http://10.20.30.30:32400', local: true, protocol: 'http' }] }];
   if (p === '/api/v2/home/users' || p === '/api/home/users') return { MediaContainer: { User: [{ id: 1, title: 'Owner', admin: 1 }, { id: 7, title: 'Child', protected: 1 }] } };
   const key = /\/library\/metadata\/(\d+)/.exec(p)?.[1];
-  const container = p === '/library/sections' ? { Directory: [{ key: '1', type: 'movie', title: 'Films' }, { key: '2', type: 'show', title: 'TV shows' }, { key: '3', type: 'artist', title: 'Music' }] }
+  const container = p === '/library/sections' ? { Directory: [{ key: '1', type: 'movie', title: 'Films' }, { key: '2', type: 'show', title: 'TV shows' }, { key: '3', type: 'artist', title: 'Music' }].map((x, i) => ({ ...x, composite: `/slot/${i}` })) }
     : p === '/library/sections/watchlist/all' ? { Metadata: plexMovies.slice(6, 9), totalSize: 3 }
     : p === '/library/all' ? { Metadata: [...plexMovies, ...plexShows].filter(x => x.guid === url.searchParams.get('guid')) }
-    : p.startsWith('/hubs/sections/') ? { Hub: [{ title: 'Recently added', key: `/library/sections/${p.at(-1)}/all?sort=addedAt:desc`, Metadata: (p.endsWith('1') ? plexMovies : plexShows).slice(0, 12) }, { title: 'Rediscover', key: `/library/sections/${p.at(-1)}/all`, Metadata: (p.endsWith('1') ? plexMovies.slice(12, 24) : plexShows.slice(4, 12)) }] }
+    : p.endsWith('/continueWatching/items') ? page(url, mixedEpisodes)
+    : p.startsWith('/hubs/sections/') ? { Hub: [...(p.endsWith('2') ? [{ title: 'Continue Watching', key: '/hubs/sections/2/continueWatching/items', Metadata: mixedEpisodes }] : []), { title: 'Recently added', key: `/library/sections/${p.at(-1)}/all?sort=addedAt:desc`, Metadata: (p.endsWith('1') ? plexMovies : plexShows).slice(0, 12) }, { title: 'Rediscover', key: `/library/sections/${p.at(-1)}/all`, Metadata: (p.endsWith('1') ? plexMovies.slice(12, 24) : plexShows.slice(4, 12)) }] }
     : p === '/library/sections/1/all' ? page(url, match(url.searchParams.has('lastViewedAt>') ? plexMovies.filter(x => x.lastViewedAt) : plexMovies))
     : p === '/library/sections/2/all' ? page(url, url.searchParams.has('lastViewedAt>') ? episodesOf('300').slice(0, 2) : url.searchParams.get('type') === '4' ? match(episodesOf('301')) : match(plexShows))
     : p.startsWith('/library/sections/3') ? { Metadata: [], totalSize: 0 }
@@ -149,8 +151,8 @@ function tmdb(url) {
 
 const remoteData = async (input, options = {}) => {
   const url = new URL(input), host = url.hostname;
-  const value = host === '192.0.2.99' ? Promise.reject(Object.assign(new Error('Provider returned HTTP 503.'), { status: 502 }))
-    : host.endsWith('plex.tv') || host === '192.0.2.30' ? plex(url) : host === 'iptv.example' ? xtream(url) : host === '192.0.2.20' ? jellyfin(url) : host === '192.0.2.10' ? dvr(url)
+  const value = host === '10.20.30.99' ? Promise.reject(Object.assign(new Error('Provider returned HTTP 503.'), { status: 502 }))
+    : host.endsWith('plex.tv') || host === '10.20.30.30' ? plex(url) : host === 'iptv.example' ? xtream(url) : host === '10.20.30.20' ? jellyfin(url) : host === '10.20.30.10' ? dvr(url)
     : host.includes('stremio') || host.includes('strem.io') || host === 'addon.example' ? stremio(url) : host.endsWith('googleapis.com') ? youtube(url) : host === 'api.themoviedb.org' ? tmdb(url)
     : host === 'playlist.example' ? '#EXTM3U\n#EXTINF:-1 group-title="Radio",City Radio\nhttps://video.example/radio.m3u8\n#EXTINF:-1,Unsorted channel\nhttps://video.example/other.m3u8\n' : Promise.reject(Object.assign(new Error('Provider returned HTTP 404.'), { status: 502 }));
   const result = await value;
@@ -175,13 +177,13 @@ if (!process.env.VC_FRESH) {
   await call('/auth/setup', { name: 'Visual check', username: 'visualcheck', password, setupToken });
   if (!process.env.VC_EMPTY) {
     const add = (type, name, config) => call('/connections', { type, name, config });
-    await add('plex', 'Demo cinema', { url: 'http://192.0.2.30:32400', token: 'fixture' });
+    await add('plex', 'Demo cinema', { url: 'http://10.20.30.30:32400', token: 'fixture' });
     await add('xtream', 'Harbor IPTV', { url: 'https://iptv.example', username: 'fixture', password: 'fixture' });
-    await add('jellyfin', 'Den shelf', { url: 'http://192.0.2.20:8096', username: 'fixture', password: 'fixture' });
-    await add('channels', 'Antenna DVR', { url: 'http://192.0.2.10:8089' });
+    await add('jellyfin', 'Den shelf', { url: 'http://10.20.30.20:8096', username: 'fixture', password: 'fixture' });
+    await add('channels', 'Antenna DVR', { url: 'http://10.20.30.10:8089' });
     await add('youtube', 'YouTube', { authMode: 'oauth', clientId: 'fixture', clientSecret: 'fixture', accessToken: 'fixture', refreshToken: 'fixture', expiresAt: Date.now() + 864e5 });
     await add('local', 'Test videos', { rootPath: join(here, 'media/test') });
-    await add('emby', 'Offline shelf', { url: 'http://192.0.2.99:8096', username: 'fixture', password: 'fixture' });
+    await add('emby', 'Offline shelf', { url: 'http://10.20.30.99:8096', username: 'fixture', password: 'fixture' });
     await call('/stremio/addon', { url: 'https://addon.example/manifest.json' }).catch(e => console.error(e.message));
     await call('/settings/tmdb', { key: 'a'.repeat(32) }, 'PUT').catch(e => console.error(e.message));
     await call('/profiles', { name: 'Noor', color: '#ff375f' });
