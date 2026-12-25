@@ -8,6 +8,7 @@ import { createItemLabel } from './playback-rules.js';
 import { createYouTubeResolver, youtubeOptions } from "./youtube.js";
 import { registerYouTubeBrowser } from "./youtube-browser.js";
 import { createYouTubeHome, registerYouTubeHome } from "./youtube-home.js";
+import { registerSponsorBlock } from "./sponsorblock.js";
 import { registerPlexLibrary } from "./plex-library.js";
 import { createChannelsDvr } from "./channels-dvr.js";
 import { createJellyfin } from "./jellyfin.js";
@@ -914,6 +915,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     ctx.assertViewable?.(req, null);
     res.json(await youtubePlayback(req, req.params.videoId));
   }));
+  registerSponsorBlock(app, { route, fetch: dependencies.sponsorFetch, now: dependencies.now });
 
   app.post(
     "/api/connections/:id/test",

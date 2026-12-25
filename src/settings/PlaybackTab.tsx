@@ -8,7 +8,7 @@ import { saveScreenSettings } from '../screen-capabilities';
 import type { ScreenSettings } from '../screen-capabilities';
 import { Minus, Plus } from 'lucide-react';
 import { Group, MiniButton, RadioRow, Row, SelectRow, SwitchRow } from './rows';
-import { SKIP_SECONDS, SUBTITLE_BACKGROUNDS, SUBTITLE_COLORS, SUBTITLE_SIZES } from '../screen-preferences';
+import { SKIP_SECONDS, SPONSOR_SEGMENTS, SUBTITLE_BACKGROUNDS, SUBTITLE_COLORS, SUBTITLE_SIZES } from '../screen-preferences';
 import { subtitleBackgroundNames, subtitleColorNames, subtitleSizeNames, subtitleStyle } from '../subtitle-display';
 import { UI_SCALE_STEPS, autoScale, effectiveScale, readUiScale, writeUiScale } from '../ui-scale';
 import type { UiScaleChoice } from '../ui-scale';
@@ -24,6 +24,7 @@ const routes = [
   ['browser', 'Prefer this screen', 'The server only steps in when this screen can’t play a stream at all.'],
   ['server', 'Prefer the server', 'The server repackages or converts streams whenever its settings allow.'],
 ] as const;
+const sponsorNames = { off: 'Off', button: 'Show a Skip button', auto: 'Skip automatically' };
 const carName = (profile?: string) => profile === 'older' ? 'Older car' : profile === 'newer' ? 'Newer car' : 'Unknown';
 
 export default function PlaybackTab({ auth, preferences, preferencesBusy, preferencesReady, onHideYouTubeShorts, hasMediaServer, onPlexDirectPlay, onReloadPreferences }: {
@@ -90,11 +91,13 @@ export default function PlaybackTab({ auth, preferences, preferencesBusy, prefer
       <SwitchRow title="Show playback stats" checked={local.showStats} onChange={toggle('showStats')} />
       <SwitchRow title="Show in car audio controls" sub="Title, artwork, play, pause, next and previous in the car’s media player" checked={local.carAudioControls} onChange={toggle('carAudioControls')} />
     </Group>
-    <Group title="Player controls" foot="The skip length also applies to the back and forward buttons and the arrow keys.">
+    <Group title="Player controls" foot={<>The skip length also applies to the back and forward buttons and the arrow keys. With Skip sponsors on, your TesPlay server asks SponsorBlock, an outside service, where the sponsor parts are. It isn’t told who is watching or exactly which video. Uses SponsorBlock data under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a> from <a href="https://sponsor.ajay.app" target="_blank" rel="noreferrer">sponsor.ajay.app</a>.</>}>
       <SelectRow title="Double-tap skips" value={String(local.skipSeconds)} options={SKIP_SECONDS.map(value => [String(value), `${value} seconds`] as const)}
         onChange={value => updateLocal({ skipSeconds: Number(value) as ScreenPreferences['skipSeconds'] })} />
       <SwitchRow title="Hold to speed up" sub="Hold the picture to play at 2×, let go for normal speed" checked={local.holdToSpeedUp} onChange={toggle('holdToSpeedUp')} />
       <SwitchRow title="Show skip buttons" sub="Skip Intro, and the next episode at the credits, from Plex, Jellyfin and Emby" checked={local.showSkipButtons} onChange={toggle('showSkipButtons')} />
+      <SelectRow title="Skip sponsors on YouTube" sub="Paid promotions and creators’ own plugs" value={local.sponsorSegments} options={SPONSOR_SEGMENTS.map(value => [value, sponsorNames[value]] as const)}
+        onChange={sponsorSegments => updateLocal({ sponsorSegments })} />
     </Group>
     <Group title="Subtitle size and style">
       <div className="st-caption-sample" style={subtitleStyle(local)} aria-hidden="true"><span>This is how subtitles look</span></div>

@@ -118,3 +118,4 @@ body .du-settings .st-langs { padding-block: 12px; }
 }
 .st-caption-sample { display: grid; place-items: center; min-height: 96px; padding: 16px; background: linear-gradient(120deg, #2b3a4a, #6d7f86 60%, #b9a88c); }
 .st-caption-sample span { padding: 5px 10px; border-radius: 3px; background: var(--caption-background); color: var(--caption-color); text-shadow: var(--caption-shadow); font-size: calc(18px * var(--caption-scale)); line-height: 1.4; text-align: center; }
+@media (max-width: 600px) { .st-select { flex-wrap: wrap; justify-content: flex-end; } .st-select .grow { flex: 1 1 140px; } }
