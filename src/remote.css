@@ -51,8 +51,6 @@
 .phone-remote .rm-vol .rm-range { flex: 1; }
 .phone-remote .rm-mute { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--sub); cursor: pointer; }
 .phone-remote .rm-mute:hover, .phone-remote .rm-mute[aria-pressed="true"] { color: var(--ink); }
-.phone-remote .remote-source-buttons .service-logo { width: auto; min-width: 28px; }
-.phone-remote .remote-source-buttons button[aria-pressed="true"] .service-logo { color: inherit !important; }
 .phone-remote .remote-source-buttons button[aria-pressed="true"]:hover { color: var(--pill-ink); }
 .phone-remote .rm-mute svg { width: 18px; height: 18px; }
 .phone-remote .rm-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 16px 0; }
@@ -84,6 +82,7 @@ dialog.tp-sheet.rm-episodes .tp-sheet-body { padding-inline: 16px; }
 .phone-remote .remote-source-buttons { display: flex; flex-wrap: nowrap; gap: 8px; margin: 14px -16px 18px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 .phone-remote .remote-source-buttons::-webkit-scrollbar { display: none; }
 .phone-remote .remote-source-buttons button { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 8px; border: 0; border-radius: var(--r-pill); background: var(--elev-2); color: var(--sub); font: 600 13px/1 var(--f); }
+.phone-remote .remote-source-buttons .service-logo { --size: 28px; }
 .phone-remote .remote-source-buttons button:hover, .phone-remote .remote-source-buttons button[aria-pressed="true"] { color: var(--ink); }
 .phone-remote .remote-source-buttons button[aria-pressed="true"] { background: var(--pill); color: var(--pill-ink); }
 .phone-remote .remote-series-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }

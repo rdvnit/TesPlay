@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { services } from '../catalog';
-import { ConnectorLogo } from '../components';
+import ConnectorLogo from '../ConnectorLogo';
 import type { Connection } from '../types';
 import { Group, LinkRow } from './rows';
 
-export const SourceLogo = ({ type }: { type: string }) => <span className="st-logo" aria-hidden="true"><ConnectorLogo type={type} /></span>;
+export const SourceLogo = ({ type }: { type: string }) => <ConnectorLogo type={type} />;
 const sourceName = (c: Connection) => c.type === 'youtube' && !c.name ? 'YouTube' : c.name;
 export function sourceSummary(c: Connection) {
   const parts = [c.shared && !c.builtIn ? 'Shared with you' : '', c.builtIn ? 'Built in' : '',

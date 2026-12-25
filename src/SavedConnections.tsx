@@ -1,6 +1,5 @@
 import { ArrowUpRight, ListFilter, Pencil, Server, Trash2, Users } from 'lucide-react';
-import { services } from './catalog';
-import { YouTubeLogo } from './components';
+import ConnectorLogo from './ConnectorLogo';
 import type { Connection } from './types';
 
 export default function SavedConnections({ connections, busy, onTest, onEdit, onCategories, onPlexOptions, onBrowse, onDelete }: {
@@ -18,9 +17,7 @@ export default function SavedConnections({ connections, busy, onTest, onEdit, on
       <div className="saved-connections">
         {connections.map((c) => (
           <div className="saved-connection" key={c.id}>
-            <div className={`service-mark ${c.type}`}>
-              {c.type === "youtube" ? <YouTubeLogo/> : services.find((s) => s.id === c.type)?.letters || "TV"}
-            </div>
+            <ConnectorLogo type={c.type} className="large" />
             <div className="connection-title">
               <h3>{c.name}</h3>
               <p>{c.shared && !c.builtIn && 'Shared with you · '}{['xtream','m3u'].includes(c.type) && Array.isArray(c.loadedCategories) ? `${c.loadedCategories.length} categories loaded · IPTV bundle` : c.summary || c.type}</p>

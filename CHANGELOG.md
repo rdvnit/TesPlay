@@ -18,6 +18,7 @@ This update closes security problems found in a review of 0.3.0. Update when you
 - Broken or oversized answers from a provider no longer stop the server or hold it up. A playlist with more than 15,000 parts is refused.
 - Servers whose DNS returns made-up addresses in 198.18.0.0/15, as some VPN tools do, can't reach their sources. Turn that DNS option off for TesPlay.
 - The Docker images are pinned to exact versions of Node and cloudflared.
+- Sources show their own logo wherever they are listed, in Settings, on Home and on the phone.
 
 ## 0.3.0 (2026-12-24)
 

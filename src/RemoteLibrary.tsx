@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { ArrowLeft, Search } from "lucide-react";
-import { Busy, ConnectorLogo, Empty } from "./components";
+import { Busy, Empty } from "./components";
+import ConnectorLogo from "./ConnectorLogo";
 import GlobalSearch from "./GlobalSearch";
 import type { Connection, Library, MediaItem, Starred } from "./types";
 import { isIptv } from "./iptv-library";

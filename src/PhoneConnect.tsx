@@ -6,6 +6,7 @@ import type { PublicConnectionRef } from "./api";
 import useTheme from "./design/useTheme";
 import { FIELDS, SOURCE_LABEL, SOURCE_NAME, SOURCE_ORDER, buildSubmission, hostOf, normalizeCode, refusalFor } from "./phone-connect";
 import { BackBar, FieldRow, Page } from "./PhonePage";
+import ConnectorLogo from "./ConnectorLogo";
 import type { Refusal, SourceType } from "./phone-connect";
 
 type Peek = Awaited<ReturnType<typeof phoneSetup.peek>>;
@@ -189,7 +190,7 @@ export default function PhoneConnect() {
   </>}>
     <h1 className="ph-h1">Add a Source</h1>
     {types.length > 1 && <div className="tp-chips ph-seg" role="group" aria-label="Source type">
-      {types.map(t => <button key={t} type="button" className="tp-chip" aria-pressed={t === type} onClick={() => { setType(t); setError(""); }}>{SOURCE_LABEL[t]}</button>)}
+      {types.map(t => <button key={t} type="button" className="tp-chip" aria-pressed={t === type} onClick={() => { setType(t); setError(""); }}><ConnectorLogo type={t} />{SOURCE_LABEL[t]}</button>)}
     </div>}
     <form id="ph-source" className="ph-form" onSubmit={submit} noValidate>
       {plexSignIn

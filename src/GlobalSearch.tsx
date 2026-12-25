@@ -1,6 +1,7 @@
 import {useEffect,useState,useRef} from 'react';
 import {api,errorMessage} from './api';
-import {Busy,Card,Empty,ConnectorLogo} from './components';
+import {Busy,Card,Empty} from './components';
+import ConnectorLogo from './ConnectorLogo';
 import {itemKey} from './types';
 import {filterYouTubeItems} from './youtube-visibility';
 import type {Connection,Library,MediaItem} from './types';

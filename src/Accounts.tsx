@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Plus, Save, ChevronDown, Trash2 } from 'lucide-react';
 import { api, errorMessage } from './api';
-import { Busy, Modal, ConnectorLogo } from './components';
+import { Busy, Modal } from './components';
+import ConnectorLogo from './ConnectorLogo';
 import { Group, LinkRow, MiniButton, SwitchRow } from './settings/rows';
 import type { Connection, Grant } from './types';
 import PlaybackDefaultsFields from './PlaybackDefaultsFields';
