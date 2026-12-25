@@ -94,7 +94,7 @@ export function LinkedScreensPanel({ head, item }: { head: ReactNode; item: Medi
       </>}
       <p className="zs-foot">{live ? 'Live TV opens the same channel on each screen, but not at the same second. Every screen uses its own stream from your IPTV account.'
         : room ? 'Play, pause, skip and speed work for everyone. Sound, subtitles and quality stay separate.'
-        : 'Other screens signed in to your account can join and stay in step.'}</p>
+        : 'Other screens signed in to your account can join and stay in step. Profiles without limits see the title you share, even if your profile has a code.'}</p>
     </div>
   </section>;
 }

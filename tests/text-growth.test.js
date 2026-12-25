@@ -8,6 +8,7 @@ import { parseXmltv } from '../server/xmltv.js';
 import { matchLibrary, titleKey } from '../server/tmdb.js';
 import { rewriteHls, validateRemoteUrl } from '../server/media.js';
 import { srtToVtt } from '../server/opensubtitles.js';
+import { cleanCaptions } from '../server/youtube-captions.js';
 
 const time = async (run, input) => {
   let best = Infinity;
@@ -40,6 +41,10 @@ cases('playlists are read in even time', [
   ['accents in a stream address', text => { try { rewriteHls(text, 'https://list.example/', url => url); } catch {} }, n => `https://a${marks(n)}/`],
   ['open cue tags', srtToVtt, n => cue + '<'.repeat(n)],
   ['open cue styles', srtToVtt, n => cue + '{\\'.repeat(n / 2)],
+]);
+cases('YouTube subtitles are cleaned in even time', [
+  ['open tags', text => cleanCaptions(text), n => `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${'<'.repeat(n)}`, 50_000],
+  ['rolling captions with endless lines', text => cleanCaptions(text, { automatic: true }), n => `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${'a\n'.repeat(n - 1)}b\n\n00:00:02.000 --> 00:00:03.000\n${'a\n'.repeat(n)}`, 20_000],
 ]);
 cases('guides are read in even time', [
   ['open programme tags', guide(), n => '<programme '.repeat(n / 11) + '</channel>', 60_000],

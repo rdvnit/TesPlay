@@ -14,19 +14,32 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+function findWheel(name, version, files, now) {
+  const wheel = (Array.isArray(files) ? files : []).find((file) => file?.filename === `${name.replaceAll('-', '_')}-${version}-py3-none-any.whl` && !file.yanked);
+  const address = wheel && URL.parse(wheel.url);
+  if (!address || address.origin !== 'https://files.pythonhosted.org' || !/^\/packages\/[a-f0-9/]+\/[\w.-]+\.whl$/.test(address.pathname) || !address.pathname.endsWith(`/${wheel.filename}`)) return null;
+  if (!/^[a-f0-9]{64}$/.test(wheel.digests?.sha256 || '')) return null;
+  return { address: `${address.origin}${address.pathname}#sha256=${wheel.digests.sha256}`, ready: now - Date.parse(wheel.upload_time_iso_8601) >= DAY };
+}
+
 export function chooseRelease(releases, current, now) {
   let waiting = null;
   for (const version of Object.keys(releases || {}).filter(validVersion).sort((a, b) => compareVersions(b, a))) {
     if (compareVersions(version, current) <= 0) break;
-    const files = Array.isArray(releases[version]) ? releases[version] : [];
-    const wheel = files.find((file) => file?.filename === `yt_dlp-${version}-py3-none-any.whl` && !file.yanked);
-    const address = wheel && URL.parse(wheel.url);
-    if (!address || address.origin !== 'https://files.pythonhosted.org' || !/^\/packages\/[a-f0-9/]+\/[\w.-]+\.whl$/.test(address.pathname) || !address.pathname.endsWith(`/${wheel.filename}`)) continue;
-    if (!/^[a-f0-9]{64}$/.test(wheel.digests?.sha256 || '')) continue;
-    if (!(now - Date.parse(wheel.upload_time_iso_8601) >= DAY)) { waiting ||= version; continue; }
-    return { release: { version, requirement: `yt-dlp[default] @ ${address.origin}${address.pathname}#sha256=${wheel.digests.sha256}` }, waiting };
+    const wheel = findWheel('yt-dlp', version, releases[version], now);
+    if (!wheel) continue;
+    if (!wheel.ready) { waiting ||= version; continue; }
+    return { release: { version, requirement: `yt-dlp[default] @ ${wheel.address}` }, waiting };
   }
   return { release: null, waiting };
+}
+
+export function scriptsVersion(requirements) {
+  const lines = (Array.isArray(requirements) ? requirements : []).filter((line) => /^yt[-_.]dlp[-_.]ejs(?![\w.-])/i.test(line));
+  if (!lines.length) return null;
+  const versions = new Set(lines.map((line) => /^yt-dlp-ejs==(\d+(?:\.\d+){1,3})(?:\s*;.*)?$/.exec(line)?.[1]));
+  if (versions.size !== 1 || versions.has(undefined)) throw new Error('unclear requirement');
+  return [...versions][0];
 }
 
 function installProblem(error) {
@@ -101,27 +114,37 @@ export function createYtDlpUpdater({
     return selecting;
   }
 
-  async function install({ version, requirement }) {
+  async function install({ version, requirements }) {
     await rm(folder(version), { recursive: true, force: true });
     await mkdir(temporary, { recursive: true });
-    const tools = dirname(builtIn), python = join(folder(version), 'bin', 'python');
+    const tools = dirname(builtIn), wheels = join(dirname(tools), 'wheels'), python = join(folder(version), 'bin', 'python');
     const options = { timeout: 10 * 60 * 1000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal: closing.signal, env: { ...process.env, TMPDIR: temporary } };
     await run(join(tools, 'python'), ['-m', 'venv', '--without-pip', folder(version)], options);
-    await run(join(tools, 'pip'), ['--python', python, 'install', '--no-cache-dir', '--only-binary', ':all:', '--no-input', '--disable-pip-version-check', '--quiet', requirement], options);
+    await run(join(tools, 'pip'), ['--python', python, 'install', '--no-cache-dir', '--only-binary', ':all:', '--no-input', '--disable-pip-version-check', '--quiet', '--no-index', '--find-links', wheels, ...requirements], options);
   }
 
+  async function ask(path) {
+    const response = await request(`https://pypi.org/pypi/${path}/json`, { signal: AbortSignal.any([closing.signal, AbortSignal.timeout(30000)]) });
+    if (!response.ok) throw new Error('unavailable');
+    return response.json();
+  }
   async function update() {
     let release, waiting;
     try {
-      const response = await request('https://pypi.org/pypi/yt-dlp/json', { signal: AbortSignal.any([closing.signal, AbortSignal.timeout(30000)]) });
-      if (!response.ok) throw new Error('unavailable');
-      ({ release, waiting } = chooseRelease((await response.json()).releases, activeVersion(), clock()));
+      ({ release, waiting } = chooseRelease((await ask('yt-dlp')).releases, activeVersion(), clock()));
     } catch { say('could not ask for the latest version, trying again tomorrow'); return { result: 'check-failed' }; }
     if (!release) return waiting ? { result: 'too-new', version: waiting } : { result: 'current' };
     const { version } = release;
     if (state.rejected.includes(version)) return { result: 'rejected', version };
-    const current = activeVersion() || 'the built-in version';
-    try { await install(release); }
+    const current = activeVersion() || 'the built-in version', requirements = [release.requirement];
+    try {
+      const scripts = scriptsVersion((await ask(`yt-dlp/${version}`)).info?.requires_dist);
+      const wheel = scripts && findWheel('yt-dlp-ejs', scripts, (await ask(`yt-dlp-ejs/${scripts}`)).urls, clock());
+      if (scripts && !wheel) throw new Error('no safe file');
+      if (wheel && !wheel.ready) return { result: 'too-new', version };
+      if (wheel) requirements.push(`yt-dlp-ejs @ ${wheel.address}`);
+    } catch { say(`the parts of ${version} could not be checked, keeping ${current}`); return { result: 'check-failed', version }; }
+    try { await install({ version, requirements }); }
     catch (error) { say(`${version} could not be installed, keeping ${current}${installProblem(error)}`); return { result: 'install-failed', version }; }
     if (!await passes(version)) {
       if (!await resolves(binary())) { say(`${version} could not be tested because ${current} cannot reach YouTube either, trying again tomorrow`); return { result: 'untested', version }; }

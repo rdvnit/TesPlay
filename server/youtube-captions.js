@@ -1,10 +1,12 @@
-const MAX_CUES = 10000;
+import { removeClosed } from './text.js';
+
+const MAX_CUES = 10000, MAX_LINES = 20;
 const seconds = (hours, minutes, rest) => Number(hours || 0) * 3600 + Number(minutes) * 60 + Number(rest);
 const stamp = (value) => {
   const total = Math.round(value * 1000), pad = (number, size = 2) => String(number).padStart(size, '0');
   return `${pad(Math.floor(total / 3600000))}:${pad(Math.floor(total / 60000) % 60)}:${pad(Math.floor(total / 1000) % 60)}.${pad(total % 1000, 3)}`;
 };
-const plain = (line) => line.replace(/<[^>]*>/g, '').replace(/&(?:amp;)?(?:#39|apos);/g, "'").replace(/&(?:amp;)?quot;/g, '"').replace(/&nbsp;|\u00a0/g, ' ').replace(/[\u200b\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+const plain = (line) => removeClosed(line, /<[^>]*>/g, '>').replace(/&(?:amp;)?(?:#39|apos);/g, "'").replace(/&(?:amp;)?quot;/g, '"').replace(/&nbsp;|\u00a0/g, ' ').replace(/[\u200b\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 
 function readCues(text) {
   const cues = [];
@@ -13,7 +15,7 @@ function readCues(text) {
     const time = at < 0 ? null : /^\s*(?:(\d{2,}):)?(\d{2}):(\d{2}\.\d{3})\s+-->\s+(?:(\d{2,}):)?(\d{2}):(\d{2}\.\d{3})/.exec(lines[at]);
     if (!time) continue;
     const start = seconds(time[1], time[2], time[3]), end = seconds(time[4], time[5], time[6]);
-    const words = lines.slice(at + 1).map(plain).filter(Boolean);
+    const words = lines.slice(at + 1, at + 1 + MAX_LINES).map(plain).filter(Boolean);
     if (words.length && end > start) cues.push({ start, end, lines: words });
   }
   return cues.sort((a, b) => a.start - b.start);

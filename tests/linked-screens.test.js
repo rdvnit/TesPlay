@@ -199,3 +199,17 @@ test('events arrive on the stream a screen already has open', async t => {
   await until(/event: linked\ndata: .*"offers":\[\{.*Home Video/);
   await reader.cancel();
 });
+
+test('changing the profile on the sharing screen ends the room before a limited screen can see or join it', () => {
+  const f = setup();
+  f.rules.set('kids', validateParental({ kids: true }));
+  const adult = f.screen('s1'), kid = f.screen('s2', { profile: 'kids', kind: 'ipad' }), other = f.screen('s3');
+  const { room } = f.links.share(adult, film, undefined, playing());
+  f.links.join(other, room.id);
+  assert.equal(f.screen('s1', { profile: 'kids' }), adult);
+  assert.deepEqual(f.links.here(kid, false).offers, []);
+  assert.throws(() => f.links.join(kid, room.id), { status: 404 });
+  assert.equal(f.links.here(other, true).ended.reason, 'stopped');
+  assert.equal(f.links.size().rooms, 0);
+  assert.ok(!JSON.stringify(f.to('s2')).includes('Secret'));
+});

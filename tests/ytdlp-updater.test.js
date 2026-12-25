@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chooseRelease, compareVersions, createYtDlpUpdater, validVersion } from '../server/ytdlp-updater.js';
+import { chooseRelease, compareVersions, createYtDlpUpdater, scriptsVersion, validVersion } from '../server/ytdlp-updater.js';
 
 const now = Date.parse('2026-12-24T12:00:00Z');
 const hash = 'a'.repeat(64);
@@ -11,6 +11,8 @@ const wheel = (version, age = 48, extra = {}) => [{
   filename: `yt_dlp-${version}-py3-none-any.whl`, url: `https://files.pythonhosted.org/packages/c8/b0/ab/yt_dlp-${version}-py3-none-any.whl`,
   digests: { sha256: hash }, upload_time_iso_8601: new Date(now - age * 3600000).toISOString(), yanked: false, ...extra,
 }];
+const scripts = (age = 48, extra = {}) => wheel('0.9.0', age, { filename: 'yt_dlp_ejs-0.9.0-py3-none-any.whl', url: 'https://files.pythonhosted.org/packages/96/5b/28/yt_dlp_ejs-0.9.0-py3-none-any.whl', ...extra });
+const needs = ['certifi>=2026.10.19; extra == "default"', 'yt-dlp-ejs==0.9.0; extra == "default"', 'yt-dlp-ejs==0.9.0; extra == "pin"'];
 const builtIn = '/opt/yt-dlp/bin/yt-dlp';
 const playable = JSON.stringify({ info: { id: 'jNQXAC9IVRw' }, formats: [{ format_id: '18', url: 'https://test.googlevideo.com/v?signed=secret', vcodec: 'avc1', acodec: 'mp4a', protocol: 'https', width: 320, height: 240 }] });
 
@@ -21,12 +23,12 @@ async function fixture(t, { releases = {}, state, folders = [], enabled = true, 
   for (const name of folders) await mkdir(join(versions, name), { recursive: true });
   if (state) await writeFile(join(directory, 'state.json'), typeof state === 'string' ? state : JSON.stringify(state));
   const calls = [], logs = [], timers = [];
-  const control = { releases, resolves, installs, startsUp, online: true };
+  const control = { releases, resolves, installs, startsUp, online: true, requires: needs, ejs: scripts() };
   const nameOf = (file) => file === builtIn ? 'built-in' : file.slice(versions.length + 1).split('/')[0];
   const updater = createYtDlpUpdater({
     builtIn, enabled, directory: missing ? join(directory, 'missing') : directory, clock: () => now, random: () => 0.5, log: (line) => logs.push(line),
     schedule: (action, delay) => { timers.push({ action, delay }); },
-    request: async (url) => { calls.push(['fetch', url]); if (!control.online) throw new Error('offline'); return { ok: true, json: async () => ({ releases: control.releases }) }; },
+    request: async (url) => { calls.push(['fetch', url]); if (!control.online) throw new Error('offline'); return { ok: true, json: async () => url.includes('/yt-dlp-ejs/') ? { urls: control.ejs } : url.endsWith('/yt-dlp/json') ? { releases: control.releases } : { info: { requires_dist: control.requires } } }; },
     run: async (file, args, options) => {
       calls.push([file, args, options]);
       if (args.includes('venv')) { await mkdir(args.at(-1), { recursive: true }); return { stdout: '' }; }
@@ -72,6 +74,9 @@ test('a tested update is used for new videos without a restart, and one previous
   const install = f.calls.find(([, args]) => args.includes('install'));
   assert.equal(install[0], '/opt/yt-dlp/bin/pip');
   assert.ok(install[1].includes(':all:') && install[1].includes('--no-cache-dir'));
+  assert.deepEqual(install[1].slice(-5), ['--no-index', '--find-links', '/opt/yt-dlp/wheels',
+    `yt-dlp[default] @ https://files.pythonhosted.org/packages/c8/b0/ab/yt_dlp-2026.12.20-py3-none-any.whl#sha256=${hash}`,
+    `yt-dlp-ejs @ https://files.pythonhosted.org/packages/96/5b/28/yt_dlp_ejs-0.9.0-py3-none-any.whl#sha256=${hash}`]);
   assert.equal(install[2].env.TMPDIR, join(f.directory, 'tmp'));
   assert.ok(f.calls.some(([file, args]) => file === f.path('2026.12.20') && args.includes('--skip-download')));
   assert.deepEqual(f.updater.status(), { version: '2026.12.20', source: 'updated', autoUpdate: true, lastCheck: { at: '2026-12-24T12:00:00.000Z', result: 'updated', version: '2026.12.20' } });
@@ -88,6 +93,23 @@ test('a release under a day old waits without an install', async (t) => {
   await f.updater.start();
   assert.equal((await f.updater.check()).result, 'too-new');
   assert.ok(!f.calls.some(([, args]) => args.includes('install')));
+});
+
+test('the scripts yt-dlp needs get the same checks, and nothing else is downloaded', async (t) => {
+  const f = await fixture(t, { releases: { '2026.12.20': wheel('2026.12.20') } });
+  await f.updater.start();
+  const installs = () => f.calls.filter(([, args]) => args.includes('install'));
+  for (const [change, result] of [[{ ejs: scripts(2) }, 'too-new'], [{ ejs: scripts(48, { digests: {} }) }, 'check-failed'], [{ ejs: scripts(48, { yanked: true }) }, 'check-failed'], [{ ejs: undefined }, 'check-failed'], [{ requires: ['yt-dlp-ejs>=0.9.0'] }, 'check-failed']]) {
+    Object.assign(f.control, { ejs: scripts(), requires: needs }, change);
+    assert.equal((await f.updater.check()).result, result);
+    assert.equal(installs().length, 0);
+  }
+  Object.assign(f.control, { ejs: undefined, requires: null });
+  assert.equal((await f.updater.check()).result, 'updated');
+  assert.ok(installs()[0][1].includes('--no-index') && !installs()[0][1].some((part) => part.startsWith('yt-dlp-ejs')));
+  assert.equal(scriptsVersion(needs), '0.9.0');
+  assert.throws(() => scriptsVersion([...needs, 'yt-dlp-ejs==0.9.1; extra == "pin"']));
+  for (const line of ['yt-dlp-ejs', 'yt-dlp-ejs==0.9.*', 'yt_dlp_ejs==0.9.0', 'yt-dlp-ejs @ https://example.com/a.whl', 'yt-dlp-ejs==0.9.0,!=1']) assert.throws(() => scriptsVersion([line]), line);
 });
 
 test('a version that fails while the current one works is rejected and not tried again', async (t) => {

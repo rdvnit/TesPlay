@@ -102,6 +102,7 @@ export function createLinkedScreens({ now = () => performance.timeOrigin + perfo
     if (!Object.hasOwn(NAMES, kind)) throw httpError(400, "Choose a valid kind of screen.");
     const key = `${who.sessionId}:${tab}`;
     let screen = screens.get(key);
+    if (screen && screen.profileId !== who.profileId) detach(screen, "stopped");
     if (!screen) {
       const mine = ofUser(who.userId);
       const idle = (list) => list.filter((entry) => !entry.room).sort((a, b) => a.seenAt - b.seenAt)[0];
