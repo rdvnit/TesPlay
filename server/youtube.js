@@ -181,7 +181,7 @@ export function createYouTubeResolver({ binary = process.env.YT_DLP_PATH || 'yt-
     if (active >= 2) throw providerError('YouTube is preparing another video. Try again in a moment.', 429);
     active++;
     try {
-      const { stdout } = await run(binary, [
+      const { stdout } = await run(typeof binary === 'function' ? binary() : binary, [
         '--ignore-config', '--no-playlist', '--skip-download', '--print', streamTemplate, '--no-warnings', '--no-progress', '--no-cache-dir',
         '--socket-timeout', '15', '--retries', '1', '--extractor-retries', '1', '--js-runtimes', `node:${process.execPath}`,
         '-f', 'bv*+ba/b',

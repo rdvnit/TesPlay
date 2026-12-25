@@ -11,7 +11,8 @@ COPY vendor ./vendor
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
 COPY shared ./shared
-ENV NODE_ENV=production YOUTUBE_ENABLED=true YT_DLP_PATH=/opt/yt-dlp/bin/yt-dlp
+ENV NODE_ENV=production YOUTUBE_ENABLED=true YT_DLP_PATH=/opt/yt-dlp/bin/yt-dlp YT_DLP_UPDATE_DIR=/var/lib/yt-dlp
+RUN install -d -o node -g node /var/lib/yt-dlp
 USER node
 EXPOSE 4180
 CMD ["node", "server/youtube-service.js"]
