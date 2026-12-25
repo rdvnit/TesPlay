@@ -1,5 +1,6 @@
 export type MediaInfo = { title: string; artist: string; artwork: string[] };
-export type MediaActions = { play: () => void; pause: () => void };
+type Skip = (seconds?: number) => void;
+export type MediaActions = { play: () => void; pause: () => void; next?: () => void; previous?: () => void; forward?: Skip; back?: Skip };
 type SilentAudio = Pick<HTMLAudioElement, 'play' | 'pause' | 'paused' | 'loop' | 'addEventListener'>;
 type Session = Pick<MediaSession, 'metadata' | 'playbackState' | 'setActionHandler' | 'setPositionState'>;
 type Deps = {
@@ -18,7 +19,9 @@ const STEADY_MS = 60000;
 const REPEAT_PRESS_MS = 200;
 const START_PAUSE_MS = 500;
 const PICTURE_DELAY_MS = 3000;
-const NO_ACTIONS: MediaActions = { play: () => {}, pause: () => {} };
+const nothing = () => {};
+const NO_ACTIONS: MediaActions = { play: nothing, pause: nothing };
+const NO_SKIPS: MediaActions = { ...NO_ACTIONS, next: nothing, previous: nothing, forward: nothing, back: nothing };
 
 export function isCarScreen(userAgent: string) {
   return /Tesla|QtCarBrowser|Linux/i.test(userAgent) && !/Android/i.test(userAgent);
@@ -45,7 +48,7 @@ export function mediaInfo(title: string, artist: string, images: (string | undef
 export function createMediaSource(deps: Deps) {
   let audio: SilentAudio | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let shown = false, wanted = false, primed = false, attempts = 0, startedAt = 0;
-  let playing = false, pausedByCar = false, pressedAt = -Infinity, details = '', picture = 'none', lastPlay = 'not started', lastPress = 'none';
+  let playing = false, pausedByCar = false, pressedAt = -Infinity, movedAt = -Infinity, details = '', picture = 'none', lastPlay = 'not started', lastPress = 'none';
   const inCar = () => deps.inCar?.() ?? false;
   const quietly = (run: () => void) => { try { run(); } catch { return; } };
   const start = () => quietly(() => {
@@ -83,6 +86,12 @@ export function createMediaSource(deps: Deps) {
     else if (playing) { pausedByCar = true; actions.pause(); }
     else if (pausedByCar) { pausedByCar = false; actions.play(); }
   };
+  const moved = (name: string, run: () => void) => {
+    lastPress = name;
+    const now = deps.now(), sinceMove = now - movedAt;
+    movedAt = now;
+    if (!inCar() || sinceMove >= REPEAT_PRESS_MS) run();
+  };
   const describe = (info: MediaInfo, artwork: MediaImage[]) => quietly(() => {
     const session = deps.session();
     if (session) session.metadata = deps.createMetadata({ title: info.title, artist: info.artist, artwork });
@@ -94,13 +103,15 @@ export function createMediaSource(deps: Deps) {
     void Promise.all([deps.smallPicture([...info.artwork, '/favicon.svg']), waited]).then(([src]) => {
       if (details !== key) return;
       picture = src ? 'sent' : 'unavailable';
-      if (src) describe(info, [{ src, type: 'image/jpeg' }]);
+      if (src) describe(info, [{ src, sizes: '512x512', type: 'image/jpeg' }]);
     }, () => { if (details === key) picture = 'failed'; });
   };
   const handlers = (actions?: MediaActions) => {
     const session = deps.session();
     for (const name of ['play', 'pause', 'stop'] as const)
       quietly(() => session?.setActionHandler(name, actions ? () => quietly(() => pressed(name, actions)) : null));
+    for (const [name, run] of [['nexttrack', actions?.next], ['previoustrack', actions?.previous], ['seekforward', actions?.forward], ['seekbackward', actions?.back]] as const)
+      quietly(() => session?.setActionHandler(name, run ? details => quietly(() => moved(name, () => run(details?.seekOffset))) : null));
   };
   const show = (info: MediaInfo, actions: MediaActions) => {
     quietly(() => { const session = deps.session(); if (session && !shown) session.playbackState = 'paused'; });
@@ -125,9 +136,9 @@ export function createMediaSource(deps: Deps) {
       if (wanted) { if (audio?.paused) { attempts = 0; start(); } }
       else if (!primed && !inCar()) start();
     },
-    open(info: MediaInfo) {
+    open(info: MediaInfo, live = false) {
       if (!inCar()) return;
-      show(info, NO_ACTIONS);
+      show(info, live ? NO_ACTIONS : NO_SKIPS);
       setPlaying(true);
     },
     show,

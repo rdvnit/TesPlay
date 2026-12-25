@@ -88,7 +88,7 @@ export default function PlaybackTab({ auth, preferences, preferencesBusy, prefer
     </Group>
     <Group title="Picture and sound">
       <SwitchRow title="Show playback stats" checked={local.showStats} onChange={toggle('showStats')} />
-      <SwitchRow title="Show in car audio controls" sub="Title, artwork, play and pause in the car’s media player" checked={local.carAudioControls} onChange={toggle('carAudioControls')} />
+      <SwitchRow title="Show in car audio controls" sub="Title, artwork, play, pause, next and previous in the car’s media player" checked={local.carAudioControls} onChange={toggle('carAudioControls')} />
     </Group>
     <Group title="Player controls" foot="The skip length also applies to the skip buttons and the arrow keys.">
       <SelectRow title="Double-tap skips" value={String(local.skipSeconds)} options={SKIP_SECONDS.map(value => [String(value), `${value} seconds`] as const)}

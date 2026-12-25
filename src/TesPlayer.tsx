@@ -478,11 +478,24 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
   const nextPill = !!next && !!onNavigate && !isLive && total > 0 && snapshot?.phase !== 'ended' && remaining <= Math.min(60, total / 10);
   const line = itemLine(item), carLine = mediaLine(item);
   const rateNow = snapshot?.playbackRate || 1;
+  const carSkip = (direction: 1 | -1, seconds: number = screen.skipSeconds) => {
+    const video = nativeVideo.current;
+    if (nativeOn.current) { if (video && Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + direction * seconds)); }
+    else if (!isLive && end > start && !failed) { seekBy(direction * seconds); reveal(); }
+  };
+  const carGo = (direction: 1 | -1) => { const title = direction > 0 ? next : previous; if (title && onNavigate) onNavigate(title); else carSkip(direction); };
+  const carMoves = useRef({ carSkip, carGo });
+  carMoves.current = { carSkip, carGo };
+  const canGoNext = !isLive || !!(next && onNavigate), canGoBack = !isLive || !!(previous && onNavigate);
   useEffect(() => {
     if (!screen.carAudioControls) { mediaSource.close(); return; }
-    mediaSource.show(mediaInfo(artTitle(item), carLine, [item.poster, item.backdrop], location.href), { play: () => void carPlay(), pause: carPause });
+    mediaSource.show(mediaInfo(artTitle(item), carLine, [item.poster, item.backdrop], location.href), {
+      play: () => void carPlay(), pause: carPause,
+      next: canGoNext ? () => carMoves.current.carGo(1) : undefined, previous: canGoBack ? () => carMoves.current.carGo(-1) : undefined,
+      forward: isLive ? undefined : seconds => carMoves.current.carSkip(1, seconds), back: isLive ? undefined : seconds => carMoves.current.carSkip(-1, seconds),
+    });
     if (intent.current) setIntent(true);
-  }, [screen.carAudioControls, playback, item.title, carLine, item.poster, item.backdrop]);
+  }, [screen.carAudioControls, playback, item.title, carLine, item.poster, item.backdrop, canGoNext, canGoBack, isLive]);
   useEffect(() => {
     if (!nativeUrl) mediaSource.setPosition(isLive ? null : { duration: total, position: shown, rate: rateNow });
   }, [screen.carAudioControls, nativeUrl, isLive, total, snapshot?.phase, rateNow, Math.floor(shown / 5)]);

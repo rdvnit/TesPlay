@@ -14,7 +14,7 @@ export function getPlaybackAudio() {
 export function beginPlaybackGesture(item?: MediaItem) {
   try { const audio=getPlaybackAudio(); if(audio && audio.state!=='running')void audio.resume().catch(()=>{}); } catch { void 0; }
   if(!readScreenPreferences().carAudioControls)return;
-  if(item)mediaSource.open(mediaInfo(artTitle(item),mediaLine(item),[item.poster,item.backdrop],location.href));
+  if(item)mediaSource.open(mediaInfo(artTitle(item),mediaLine(item),[item.poster,item.backdrop],location.href),item.type==='live');
   mediaSource.prime();
 }
 export function closePlaybackAudio() {const previous=context;context=undefined;void previous?.close().catch(()=>{});}

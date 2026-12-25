@@ -80,7 +80,7 @@ test('it follows the player and clears everything on close', async () => {
   assert.equal(f.audio.paused, true);
   assert.equal(f.session.metadata, null);
   assert.equal(f.session.playbackState, 'none');
-  assert.deepEqual(f.handlers, { play: null, pause: null, stop: null });
+  assert.deepEqual(f.handlers, { play: null, pause: null, stop: null, nexttrack: null, previoustrack: null, seekforward: null, seekbackward: null });
 });
 
 test('while the browser plays the video itself the loop stays off but the controls stay', async () => {
@@ -124,11 +124,11 @@ test('in the car opening a title starts the loop once with the title already set
   assert.equal(f.plays, 0, 'a tap that opens nothing leaves the car alone');
   f.source.open(info); f.source.prime(); f.show(); f.source.setPlaying(true); await settle();
   assert.equal(f.plays, 1);
-  assert.deepEqual(f.atPlay, { title: info.title, state: 'playing', handlers: ['pause', 'play', 'stop'] });
+  assert.deepEqual(f.atPlay, { title: info.title, state: 'playing', handlers: ['nexttrack', 'pause', 'play', 'previoustrack', 'seekbackward', 'seekforward', 'stop'] });
   assert.equal(f.pauses, 0, 'the car never sees an empty, paused entry');
   assert.equal(f.written, 1, 'the same details are not sent twice');
   await f.advance(3000);
-  assert.deepEqual(f.session.metadata.artwork, [{ src: 'data:image/jpeg;base64,AA', type: 'image/jpeg' }]);
+  assert.deepEqual(f.session.metadata.artwork, [{ src: 'data:image/jpeg;base64,AA', sizes: '512x512', type: 'image/jpeg' }]);
   f.source.close();
   assert.equal(f.audio.paused, true);
 });
@@ -157,6 +157,25 @@ test('the square button of the car pauses and resumes while the loop keeps the c
   assert.equal(f.audio.paused, false);
   f.source.setPlaying(false, false);
   assert.equal(f.audio.paused, true, 'an error lets go of the card');
+});
+
+test('next, previous and skip reach the player, and a repeat of the same press is ignored in the car', async () => {
+  const f = fixture({ car: true }), log = [];
+  const actions = { play() {}, pause() {}, next: () => log.push('next'), previous: () => log.push('previous'), forward: seconds => log.push(['forward', seconds]), back: seconds => log.push(['back', seconds]) };
+  f.source.open(info); f.source.show(info, actions); await settle();
+  f.handlers.nexttrack({ action: 'nexttrack' }); f.handlers.nexttrack({ action: 'nexttrack' });
+  assert.deepEqual(log, ['next']);
+  assert.match(f.source.report(), /last button nexttrack/);
+  await f.advance(300); f.handlers.previoustrack({});
+  await f.advance(300); f.handlers.seekforward({ seekOffset: 30 });
+  await f.advance(300); f.handlers.seekbackward({});
+  assert.deepEqual(log, ['next', 'previous', ['forward', 30], ['back', undefined]]);
+  f.source.show(info, { play() {}, pause() {} });
+  assert.equal(f.handlers.nexttrack, null, 'a live channel without a neighbour offers no next');
+  const live = fixture({ car: true });
+  live.source.open(info, true);
+  assert.equal(live.handlers.nexttrack, null);
+  assert.equal(live.handlers.seekforward, null);
 });
 
 test('the car is recognised with and without Tesla in the browser name', () => {
