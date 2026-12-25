@@ -17,6 +17,7 @@ import { createPlaybackRules } from "./playback-rules.js";
 import { createProfileGuard, registerProfileRoutes } from "./profile-routes.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { registerRemoteRoutes } from "./remote.js";
+import { registerLinkedScreenRoutes } from "./linked-screens.js";
 import { createMediaService } from "./media.js";
 import { titleArtwork } from "./title-artwork.js";
 import { createChannelLogos } from "./channel-logos.js";
@@ -248,7 +249,10 @@ export async function createApp(options = {}) {
     res.json = (body) => json(titleArtwork(body, !!ctx.titleArtwork?.configured(), ctx.channelLogos));
     next();
   });
-  registerSessionRoutes(app, { store, remote, publicUrl, qrAuth });
+  const linkedScreens = registerLinkedScreenRoutes(app, { store, getProfileId, checkItem: viewableItem, limits: options.linkedScreenLimits,
+    send: (sessionId, data) => remote.send(sessionId, "linked", data) });
+  const sessions = { closeSession(id) { remote.closeSession(id); linkedScreens.closeSession(id); } };
+  registerSessionRoutes(app, { store, remote: sessions, publicUrl, qrAuth });
   registerProfileRoutes(app, { store, getProfileId, authStatus, guard });
   const requireConnectionManager=(req,res,next)=>req.session.scope!=='remote' && req.user.canManageConnections?next():next(httpError(403,'This account cannot manage connections.'));
   ctx.requireConnectionManager = requireConnectionManager;
@@ -367,10 +371,12 @@ export async function createApp(options = {}) {
     store,
     setupToken,
     ctx,
+    linkedScreens,
     close() {
       qrAuth.close();
       googleDevice.close();
       setupCodes.close();
+      linkedScreens.close();
       remote.close();
       ctx.transcoder.close();
       ctx.channelLogos.close();

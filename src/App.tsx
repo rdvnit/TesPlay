@@ -44,6 +44,8 @@ import { itemKey } from "./types";
 import { nextCopy } from "./duplicates";
 import { dueReminder, readReminders, toggleReminder, writeReminders, type Reminder } from "./reminders";
 import { clock, type Programme } from "./live-tv";
+import { linkedScreens } from "./linked-screens";
+import { LinkedNotice, useLinkedPlayback } from "./LinkedScreens";
 import { idleRemotePlayback, type RemotePlayback } from "./remote-state";
 import AuthScreen from "./Auth";
 import "./live-indicator.css";
@@ -461,6 +463,7 @@ export default function App() {
     events.addEventListener("ready",event=>{
       try{setScreenPaired(JSON.parse((event as MessageEvent).data).paired===true);}catch{}
     });
+    events.addEventListener("linked", event => linkedScreens.receive((event as MessageEvent).data));
     events.onerror = () =>
       !rearScreen&&showToast(
         "Reconnecting your phone remote…",
@@ -483,6 +486,17 @@ export default function App() {
     const timer = window.setInterval(publish, 1000);
     return () => {controller.abort(); window.clearInterval(timer);};
   }, [roomId, signedIn, player, showToast,remoteMode,approval]);
+  const following = useLinkedPlayback({
+    identity: signedIn && !remoteMode && !approval && !fatal ? `${auth?.user?.id}:${auth?.activeProfileId}` : "",
+    rear: rearScreen, player, sourceId: playerSettings.sourceId,
+    onOpen: (item, sourceId) => {
+      const known = [...rawLibrary.progress.map(p => p.item), ...rawLibrary.favorites, ...(rawLibrary.queue || [])].find(entry => itemKey(entry) === itemKey(item));
+      setDetails(null); setPlayerIdentity(libraryIdentity); setPlayerDock(null); setPlayerExpanded(false);
+      setPlayerSettings(sourceId || item.providerType === "stremio" ? { sourceId: sourceId || "auto" } : {});
+      if (rearScreen) setRemoteLoadId(n => n + 1);
+      setPlayer({ ...item, poster: known?.poster ?? item.poster, backdrop: known?.backdrop ?? item.backdrop });
+    },
+  });
   function navigate(next: View) {
     if(signedIn && ['history','list'].includes(next))void loadLibrary().catch(e=>showToast(errorMessage(e)));
     setBrowseParent(undefined);
@@ -649,12 +663,14 @@ export default function App() {
   const tileActions = { onOpen: open, onDetails: inspect, onFavorite: favorite, saved: (item: MediaItem) => favorites.has(itemKey(item)), onGuide: guide };
   const stremioPicker = stremioTitle && <Suspense fallback={<Busy label="Finding Stremio sources…"/>}><StremioSourcesDialog key={itemKey(stremioTitle)} item={stremioTitle} onClose={()=>setStremioTitle(null)} onPlay={sourceId=>{const item=stremioTitle;setStremioTitle(null);open(item,{sourceId});}}/></Suspense>;
   const queueNavigation = player ? visibleQueueNeighbors(rawLibrary.queue || [], player, hideYouTubeShorts, connections, rawLibrary.progress) : null;
+  const followed: { episodes?: MediaItem[]; episodesLoading?: boolean; episodesError?: string; next?: MediaItem; previous?: MediaItem; onNext?: (item: MediaItem) => void } = following ? { episodes: [], episodesLoading: false, episodesError: '', next: undefined, previous: undefined, onNext: undefined } : {};
   const playerView=player&&<Suspense fallback={rearScreen?<div className="rear-opening-player"><Busy label="Opening player"/></div>:<Busy label="Opening player"/>}>
     <Player key={rearScreen?`${playerProfileId}:remote:${remoteLoadId}`:playerProfileId||"player"}
       item={player} remoteOnly={rearScreen} settings={playerSettings}
       episodes={seriesEpisodes} episodesLoading={episodesLoading} episodesError={episodesError}
       previous={preferencesReady ? (queueNavigation?.inQueue ? queueNavigation.previous : previousEpisode) : undefined}
-      resume={(()=>{const saved=rawLibrary.progress.find(p=>itemKey(p.item)===itemKey(player));return saved?(saved.duration>0&&saved.seconds/saved.duration<.97?saved.seconds:0):(player.resumeSeconds||0);})()}
+      linked={following}
+      resume={(()=>{const together=linkedScreens.startPosition();if(together!==undefined)return together;const saved=rawLibrary.progress.find(p=>itemKey(p.item)===itemKey(player));return saved?(saved.duration>0&&saved.seconds/saved.duration<.97?saved.seconds:0):(player.resumeSeconds||0);})()}
       canTranscode={connections.some(c=>c.id===player.connectionId&&serverQuality(c.type))&&preferences.plexDirectPlay===false}
       dock={playerDock} docked={!!playerDock && !playerExpanded} onExpand={()=>setPlayerExpanded(true)}
       onClose={()=>{
@@ -665,6 +681,7 @@ export default function App() {
       next={preferencesReady ? (queueNavigation?.inQueue ? queueNavigation.next : nextEpisode) : undefined}
       autoPlayNext={!!queueNavigation?.inQueue || screenPreferences.playNextEpisode}
       onNext={item=>open(item,{sourceId:'auto'})}
+      {...followed}
       onFailed={()=>{const next=nextCopy(player);if(!next)return;showToast(`${player.source} couldn't play ${player.title}. Trying the copy from ${next.source}.`);open(next);}}/>
   </Suspense>;
   const closeProfiles = () => { setProfileOpen(false); setProfileMode('pick'); setProfileName(''); setPickerRound(n => n + 1); };
@@ -744,7 +761,7 @@ export default function App() {
         </Modal>
   );
   const codePrompt = codeAsk && <CodePrompt title={codeAsk.title} note={codeAsk.note} onClose={() => setCodeAsk(null)} onCode={codeAsk.run} />;
-  if (rearScreen)return <><Suspense fallback={<div className="boot"><Brand/></div>}><RearScreen auth={auth} roomId={roomId} paired={screenPaired} onPairState={setScreenPaired} onAuth={setAuth} onDisconnect={disconnectRearRemote} serverError={fatal}/></Suspense>{playerView}{stremioPicker}{profilePicker}{codePrompt}</>;
+  if (rearScreen)return <><Suspense fallback={<div className="boot"><Brand/></div>}><RearScreen auth={auth} roomId={roomId} paired={screenPaired} onPairState={setScreenPaired} onAuth={setAuth} onDisconnect={disconnectRearRemote} serverError={fatal}/></Suspense><LinkedNotice hidden={!!player || needsProfile}/>{playerView}{stremioPicker}{profilePicker}{codePrompt}</>;
   if (fatal)
     return (
       <div className="fatal">
@@ -900,6 +917,7 @@ export default function App() {
           </button>
         </div>
       )}
+      <LinkedNotice hidden={!!player || !!due || !!toast || needsProfile}/>
       {stremioPicker}
       {settingsTab && <Suspense fallback={null}><SettingsSheet tab={settingsTab} onTab={showSettings} onClose={() => showSettings(null)} auth={auth} connections={connections}
         preferences={preferences} preferencesBusy={preferencesBusy} preferencesReady={preferencesReady} onAutoplay={updateAutoplay} onHideYouTubeShorts={updateYouTubeShorts} onPlexDirectPlay={updatePlexDirectPlay} onReloadPreferences={reloadPreferences}

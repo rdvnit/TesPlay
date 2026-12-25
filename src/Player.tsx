@@ -30,6 +30,7 @@ export default function Player({
   canTranscode = false,
   autoPlayNext = true,
   remoteOnly = false,
+  linked = false,
   dock = null,
   docked = false,
   onExpand,
@@ -40,6 +41,7 @@ export default function Player({
   canTranscode?: boolean;
   autoPlayNext?: boolean;
   remoteOnly?: boolean;
+  linked?: boolean;
   dock?: HTMLElement | null;
   docked?: boolean;
   onExpand?: () => void;
@@ -125,7 +127,7 @@ export default function Player({
   const [dockControls, setDockControls] = useState(false);
   useEffect(() => { if (!dockControls) return; const timer = window.setTimeout(() => setDockControls(false), 3500); return () => window.clearTimeout(timer); }, [dockControls]);
   useEffect(() => { if (!docked) setDockControls(false); }, [docked]);
-  useEffect(()=>{resumeRef.current=settings.startOver?0:resume;resumeLoaded.current=false;setCompatible(!!settings.compatibility);setAutoRetries(0);serverFallback.current=false;},[item.id,item.connectionId,item.type,settings.compatibility,settings.startOver]);
+  useEffect(()=>{resumeRef.current=settings.startOver&&!linked?0:resume;resumeLoaded.current=false;setCompatible(!!settings.compatibility);setAutoRetries(0);serverFallback.current=false;},[item.id,item.connectionId,item.type,settings.compatibility,settings.startOver]);
   useEffect(() => {
     const controller = new AbortController();
     let dead = false;
@@ -150,7 +152,7 @@ export default function Player({
         }
         if (!dead&&!resumeLoaded.current) {
           if (settings.startOver) resumeRef.current=0;
-          else if (p.resumeSeconds!==undefined) resumeRef.current=p.resumeSeconds;
+          else if (p.resumeSeconds!==undefined && !linked) resumeRef.current=p.resumeSeconds;
           resumeLoaded.current=true;
         }
         if (!dead) { setPlayback(p); setLoading(false); }

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import ts from 'typescript';
 import { createApp } from '../server/index.js';
@@ -11,18 +12,19 @@ import { createSponsorBlock, sponsorSegments } from '../server/sponsorblock.js';
 
 const ID = 'dQw4w9WgXcQ';
 const part = (start, end, category = 'sponsor', extra = {}) => ({ segment: [start, end], category, actionType: 'skip', UUID: 'x', votes: 3, ...extra });
+const answer = (body, statusCode = 200) => Object.assign(Readable.from([Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]), { statusCode });
 const entry = (segments, videoID = ID) => ({ videoID, segments });
 
 test('only a short hash prefix leaves the server and the video is matched by its ID', async () => {
   const calls = [];
-  const segments = createSponsorBlock({ fetch: async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json([entry([part(1, 9)], 'aaaaaaaaaaa'), entry([part(30, 60)])]); } });
+  const segments = createSponsorBlock({ request: async (url, options) => { calls.push({ url: new URL(url), options }); return answer([entry([part(1, 9)], 'aaaaaaaaaaa'), entry([part(30, 60)])]); } });
   assert.deepEqual(await segments(ID), [{ kind: 'sponsor', category: 'sponsor', start: 30, end: 60 }]);
   const { url, options } = calls[0];
   assert.equal(url.origin, 'https://sponsor.ajay.app');
   assert.equal(url.pathname, `/api/skipSegments/${createHash('sha256').update(ID).digest('hex').slice(0, 4)}`);
   assert.deepEqual(JSON.parse(url.searchParams.get('categories')), ['sponsor', 'selfpromo']);
   assert.deepEqual(JSON.parse(url.searchParams.get('actionTypes')), ['skip']);
-  assert.equal(options.redirect, 'manual');
+  assert.deepEqual(options.allowedPrivateHosts, []);
   assert.ok(!JSON.stringify([url, options.headers]).includes(ID));
 });
 
@@ -38,7 +40,7 @@ test('segments are sorted, merged, checked and limited', () => {
 
 test('answers are kept for an hour, shared while in flight, and the oldest are dropped', async () => {
   let time = 0, calls = 0;
-  const segments = createSponsorBlock({ now: () => time, fetch: async () => { calls++; return Response.json([entry([part(30, 60)])]); } });
+  const segments = createSponsorBlock({ now: () => time, request: async () => { calls++; return answer([entry([part(30, 60)])]); } });
   await Promise.all([segments(ID), segments(ID)]);
   assert.equal(calls, 1);
   time = 59 * 60_000; await segments(ID); assert.equal(calls, 1);
@@ -49,20 +51,19 @@ test('answers are kept for an hour, shared while in flight, and the oldest are d
 });
 
 test('no segments is remembered, failures are forgotten soon', async () => {
-  const run = async (answer, options = {}) => {
+  const run = async (reply, options = {}) => {
     let time = 0, calls = 0;
-    const segments = createSponsorBlock({ now: () => time, fetch: async (...args) => { calls++; return answer(...args); }, ...options });
+    const segments = createSponsorBlock({ now: () => time, request: async (...args) => { calls++; return reply(...args); }, ...options });
     assert.deepEqual(await segments(ID), []);
     time = 30_000; await segments(ID); assert.equal(calls, 1);
     time = 61_000; await segments(ID);
     return calls;
   };
-  assert.equal(await run(() => new Response('Not Found', { status: 404 })), 1);
-  assert.equal(await run(() => new Response('down', { status: 503 })), 2);
-  assert.equal(await run(() => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/' } })), 2);
-  assert.equal(await run(() => new Response('<html>')), 2);
-  assert.equal(await run(() => Response.json({ error: 'x' })), 2);
-  assert.equal(await run(() => new Response(' '.repeat(5 * 1024 * 1024) + '[]')), 2);
+  assert.equal(await run(() => answer('Not Found', 404)), 1);
+  assert.equal(await run(() => answer('down', 503)), 2);
+  assert.equal(await run(() => answer('<html>')), 2);
+  assert.equal(await run(() => answer({ error: 'x' })), 2);
+  assert.equal(await run(() => answer(' '.repeat(5 * 1024 * 1024) + '[]')), 2);
   assert.equal(await run(() => { throw new TypeError('offline'); }), 2);
   assert.equal(await run((_url, { signal }) => new Promise((_resolve, reject) => { const alive = setTimeout(() => {}, 5000); signal.addEventListener('abort', () => { clearTimeout(alive); reject(signal.reason); }); }), { timeout: 20 }), 2);
 });
@@ -70,7 +71,7 @@ test('no segments is remembered, failures are forgotten soon', async () => {
 test('the route needs a sign-in and a valid video ID, and is limited', async t => {
   const dataDir = await mkdtemp(join(tmpdir(), 'tesplay-sponsor-'));
   let calls = 0;
-  const instance = await createApp({ dataDir, setupToken: 'fixture-owner-setup', quiet: true, providerDependencies: { sponsorFetch: async () => { calls++; return Response.json([entry([part(30, 60)])]); } } });
+  const instance = await createApp({ dataDir, setupToken: 'fixture-owner-setup', quiet: true, providerDependencies: { sponsorRequest: async () => { calls++; return answer([entry([part(30, 60)])]); } } });
   const server = instance.app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
   t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); instance.close(); await rm(dataDir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}`, get = (id, cookie = '') => fetch(`${base}/api/youtube/skips/${id}`, { headers: { cookie } });

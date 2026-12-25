@@ -919,7 +919,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     ctx.assertViewable?.(req, null);
     res.json(await youtubePlayback(req, req.params.videoId));
   }));
-  registerSponsorBlock(app, { route, fetch: dependencies.sponsorFetch, now: dependencies.now });
+  registerSponsorBlock(app, { route, request: dependencies.sponsorRequest, now: dependencies.now });
 
   app.post(
     "/api/connections/:id/test",

@@ -166,3 +166,7 @@ button.ps-row:disabled { opacity: 0.4; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .pl-dockbar { animation: none; } }
 .pl-hold { position: absolute; top: 24px; left: 50%; z-index: 6; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px; color: #fff; font: 700 15px var(--f); transform: translateX(-50%); pointer-events: none; }
 .pl-hold svg { width: 18px; height: 18px; }
+.lk-row .tp-btn.small { flex: none; min-height: 44px; }
+.tesplayer .lk-row small { position: static; }
+.lk-pill { width: max-content; max-width: calc(100% - 200px); font: var(--t-subhead); text-align: center; }
+@media (max-width: 700px) { .lk-pill { top: 72px; max-width: calc(100% - 24px); } }

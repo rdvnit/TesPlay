@@ -27,6 +27,9 @@ import { failureStep, nativeFallbackUrl, sourceReachable } from './native-fallba
 import { mediaInfo, mediaSource } from './media-source';
 import { isTeslaBrowser } from './rear-screen';
 import Seeker from './Seeker';
+import { linkedScreens } from './linked-screens';
+import type { LinkedReading } from './linked-sync';
+import { LinkedNote, LinkedScreensPanel, LinkedScreensRow, useLinkedPort } from './LinkedScreens';
 import { EmbeddedSubtitles, type EmbeddedCueStore } from './matroska-subtitles';
 import { clampSubtitleDelay, subtitleBackgroundNames, subtitleColorNames, subtitleDelayLabel, subtitleSizeNames, subtitleStyle, SUBTITLE_DELAY_STEP } from './subtitle-display';
 import { SUBTITLE_BACKGROUNDS, SUBTITLE_COLORS, SUBTITLE_SIZES } from './screen-preferences';
@@ -103,7 +106,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     const target=serverSeek(raw,vod,vod.start+raw.positionSeconds);
     return 'restart' in target && reroute(target.restart,false);
   };
-  const [panel,setPanel]=useState<null|'more'|'size'|'speed'|'av'|'audio'|'source'|'online'|'look'>(null);
+  const [panel,setPanel]=useState<null|'linked'|'more'|'size'|'speed'|'av'|'audio'|'source'|'online'|'look'>(null);
   const [subtitleQuery,setSubtitleQuery]=useState('');
   const [openLanguage,setOpenLanguage]=useState<string|null>(null);
   const [screen,setScreen]=useScreenPreferences();
@@ -322,7 +325,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
         const embeddedStore = embeddedSubtitles?.store;
         const builtIn = embeddedStore && (!requestedSubtitle || requestedSubtitle === 'default') ? preferredSubtitleTrack(embeddedStore.header.tracks.filter(track => !track.forced), preferences) : undefined;
         if (builtIn) setEmbeddedTrack(builtIn.number);
-        await active.load({ session: adapter.session, resumePositionSeconds: resumeAt > (vod ? 1 : 0) ? resumeAt : null, autoplay: autoStart, startAtLiveEdge: adapter.session.isLive && !vod, preferredQualityId: adapter.session.selectedQualityId ?? null, preferredAudioTrackId: adapter.session.selectedAudioTrackId ?? null, preferredSubtitleTrackId: builtIn ? null : playback.settings?.subtitleTrackId && playback.settings.subtitleTrackId !== 'default' ? playback.settings.subtitleTrackId==='off'?null:adapter.session.subtitles.find(t=>t.id===playback.settings?.subtitleTrackId)?.id||null : preferredSubtitleTrack(adapter.session.subtitles,preferences)?.id || null, signedAvOffsetMs: 0 }, controller.signal);
+        await active.load({ session: adapter.session, resumePositionSeconds: resumeAt > (vod ? 1 : 0) ? resumeAt : null, autoplay: autoStart && !linkedScreens.waitsPaused, startAtLiveEdge: adapter.session.isLive && !vod, preferredQualityId: adapter.session.selectedQualityId ?? null, preferredAudioTrackId: adapter.session.selectedAudioTrackId ?? null, preferredSubtitleTrackId: builtIn ? null : playback.settings?.subtitleTrackId && playback.settings.subtitleTrackId !== 'default' ? playback.settings.subtitleTrackId==='off'?null:adapter.session.subtitles.find(t=>t.id===playback.settings?.subtitleTrackId)?.id||null : preferredSubtitleTrack(adapter.session.subtitles,preferences)?.id || null, signedAvOffsetMs: 0 }, controller.signal);
         adapter.releaseUnused();
         startPlexPlaybackHeartbeat(playback, controller.signal, () => !!active && ['ready','playing','paused','seeking','stalled'].includes(active.getSnapshot().phase));
         if (!controller.signal.aborted) { setBusy(false); if(active.getSnapshot().phase!=='playing')setMessage(INITIAL_MESSAGE); }
@@ -333,8 +336,8 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     const beforeLeaving = () => save(false,true);
     const hidden = () => { if (document.visibilityState === 'hidden') save(); };
     const remote = (event: Event) => {
-      const { command, value } = (event as CustomEvent<{ command: string; value?: number }>).detail;
-      if (!active) return;
+      const { command, value, linked } = (event as CustomEvent<{ command: string; value?: number; linked?: boolean }>).detail;
+      if (!active || (!linked && linkedScreens.steer(command, value))) return;
       const state = view(active.getSnapshot());
       if (state.isLive && (command === 'seek' || command === 'seek-to')) return;
       if (seekRun.current && (command === 'play' || command === 'pause')) { seekRun.current.resume = command === 'play'; return; }
@@ -377,6 +380,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
   }, [shiftTrackId, shiftedCues?.trackId]);
   const useOwnCues = () => { setSubtitleDelay(0); setEmbeddedTrack(null); setLocalCaptions(true); setPanel(null); };
   const dispatch = async (command: PlayerCommand) => {
+    if (command.type === 'set-rate' && linkedScreens.steer('rate', command.rate)) return;
     try { await engine.current?.dispatch(command); } catch (reason) { error(reason); } };
   const toggle = async () => {
     const player = engine.current;
@@ -384,7 +388,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     try {
       const state = player.getSnapshot();
       if (state.phase === 'stalled') { await player.dispatch({ type: 'pause' }); return; }
-      if (busy) return;
+      if (busy || linkedScreens.steer(state.phase === 'playing' ? 'pause' : 'play')) return;
       if (state.phase === 'playing' && (state.audioUnlocked || state.audioTracks.length === 0)) await player.dispatch({ type: 'pause' });
       else {
         if (state.audioTracks.length > 0) await player.unlockAudio();
@@ -408,11 +412,34 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     }
     if (engine.current === player) carCommand('play');
   };
+  const readLinked = (): LinkedReading | null => {
+    const video = nativeVideo.current, player = engine.current, live = item.type === 'live';
+    if (nativeOn.current && video) return { phase: video.ended ? 'ended' : video.seeking || video.readyState < 3 ? 'busy' : video.paused ? 'paused' : 'playing', position: video.currentTime, rate: video.playbackRate, duration: Number.isFinite(video.duration) ? video.duration : null, live, locked: false, smooth: true };
+    if (!player || rerouting.current || failed) return null;
+    const state = titleSnapshot(player.getSnapshot(), vod);
+    const settled = state.phase === 'playing' || state.phase === 'ended' ? state.phase : state.phase === 'paused' || state.phase === 'ready' ? 'paused' : 'busy';
+    return { phase: seekRun.current ? 'busy' : settled, position: seekRun.current?.goal ?? state.positionSeconds, rate: state.playbackRate, duration: state.durationSeconds, live: live || state.isLive, locked: state.audioTracks.length > 0 && !state.audioUnlocked && getAudioContext()?.state !== 'running', smooth: false };
+  };
+  const sendLinked = (command: string, value?: number) => {
+    const video = nativeVideo.current;
+    if (nativeOn.current && video) {
+      if (command === 'play') void video.play().catch(() => {});
+      else if (command === 'pause') video.pause();
+      else if (command === 'seek-to') video.currentTime = value ?? 0;
+      else if (command === 'rate') video.playbackRate = value ?? 1;
+      return;
+    }
+    const player = engine.current, state = player?.getSnapshot();
+    const go = () => window.dispatchEvent(new CustomEvent('aperture:remote', { detail: { command, value, linked: true } }));
+    if (command === 'play' && player && state?.audioTracks.length && !state.audioUnlocked && getAudioContext()?.state === 'running') void player.unlockAudio().then(go, () => {});
+    else go();
+  };
+  useLinkedPort({ read: readLinked, send: sendLinked }, playback, !autoStart, snapshot?.phase, snapshot?.playbackRate, nativeUrl);
   const start = snapshot?.seekableStartSeconds ?? 0;
   const end = snapshot?.seekableEndSeconds ?? snapshot?.durationSeconds ?? 0;
   const position = snapshot?.positionSeconds ?? 0;
   const isLive = snapshot?.isLive ?? item.type === 'live';
-  const seek = (value: number) => { if (isLive) setScrub(null); else void requestSeek(Math.max(start, Math.min(end, value))).catch(error); };
+  const seek = (value: number) => { if (isLive || linkedScreens.steer('seek-to', Math.max(start, Math.min(end, value)))) setScrub(null); else void requestSeek(Math.max(start, Math.min(end, value))).catch(error); };
   const seekBy = (amount: number) => { const player = engine.current; if (player) seek((seekRun.current?.goal ?? titleSnapshot(player.getSnapshot(), vod).positionSeconds) + amount); };
   const skip=(side:'left'|'right')=>{
     if(isLive || end<=start || failed)return;
@@ -471,7 +498,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     const frame=requestAnimationFrame(()=>{if(document.activeElement?.contains(surface.current)&&document.activeElement!==surface.current)surface.current?.focus({preventScroll:true});});
     return()=>cancelAnimationFrame(frame);
   },[panel,remoteOnly]);
-  const togglePanel=(name:'more'|'av')=>setPanel(open=>open===name||(name==='more'&&(open==='size'||open==='speed'||open==='audio'))||(name==='av'&&(open==='online'||open==='look'))?null:name);
+  const togglePanel=(name:'more'|'av')=>setPanel(open=>open===name||(name==='more'&&(open==='linked'||open==='size'||open==='speed'||open==='audio'))||(name==='av'&&(open==='online'||open==='look'))?null:name);
   const qualities=[...(snapshot?.qualities||[])].filter(q=>q.id!=='auto').sort((a,b)=>(b.height||0)-(a.height||0)||(b.bandwidth||0)-(a.bandwidth||0));
   const audioUnlockRequired = !!snapshot && snapshot.audioTracks.length > 0 && !snapshot.audioUnlocked;
   const showControls=controlsVisible || (!nativeUrl && (snapshot?.phase!=='playing' || audioUnlockRequired || busy)) || !!panel || seekHeld;
@@ -580,6 +607,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
       {item.type === 'audio' && <div className="tesplayer-audio"><Radio size={48} /><span>{item.title}</span></div>}
       {!remoteOnly&&!nativeUrl&&<div className="tesplayer-touch-zones"><div aria-hidden="true" onPointerDown={e=>hold(e.button)} onPointerCancel={releaseHold} onPointerLeave={releaseHold} onPointerUp={e=>tap('left',e.pointerType)} onDoubleClick={()=>{if(performance.now()-lastTouchSeek.current>500)skip('left');}}/><div aria-hidden="true" onPointerDown={e=>hold(e.button)} onPointerCancel={releaseHold} onPointerLeave={releaseHold} onPointerUp={e=>tap('right',e.pointerType)} onDoubleClick={()=>{if(performance.now()-lastTouchSeek.current>500)skip('right');}}/></div>}
       {seekFeedback&&<div key={seekFeedback.key} className={`seek-feedback ${seekFeedback.side}`} role="status">{seekFeedback.side==='right'?<><ChevronRight/><ChevronRight/><ChevronRight/></>:<><ChevronLeft/><ChevronLeft/><ChevronLeft/></>}<span>{seekFeedback.seconds} seconds</span></div>}
+      <LinkedNote />
       {holding && <div className="pl-hold glass" role="status"><FastForward aria-hidden="true" />2×</div>}
       {skipNote && !holding && <div className="pl-hold glass" role="status"><FastForward aria-hidden="true" />Skipped sponsor</div>}
       {nativeUrl ? null : remoteOnly ? ((busy || audioUnlockRequired || failed || snapshot?.phase==='paused')&&<div className="tesplayer-overlay">
@@ -647,6 +675,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
                 {canTranscode && toggleRow(`${mediaServerNames[item.providerType || ''] || 'Server'} compatibility`, plexCompatibility, onCompatibilityChange, <Server />)}
               </div>
               <div className="zs-group">
+                <LinkedScreensRow onOpen={() => setPanel('linked')} />
                 {previous && onNavigate && go('previous', 'Previous', previous.title, () => onNavigate(previous), false, <SkipBack />)}
                 {next && onNavigate && go('next', 'Next', next.title, () => onNavigate(next), false, <SkipForward />)}
                 {onEpisodes && go('episodes', 'Episodes', '', () => { setPanel(null); onEpisodes(); }, false, <ListVideo />)}
@@ -751,6 +780,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
               </div>
             </section>;
           })()}
+          {panel === 'linked' && <LinkedScreensPanel head={head('Linked screens', () => setPanel('more'))} item={item} />}
           {panel === 'look' && <section className="zs ps-sheet glass-strong" aria-label="Subtitle size and style">
             {head('Size and style', () => setPanel('av'))}
             <div className="zs-scroll">

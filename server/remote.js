@@ -351,6 +351,10 @@ export function registerRemoteRoutes(
   return {
     validateMediaItem: (req, item) => remoteMedia.validateItem(req, item),
     authorizeMedia: (req, resource) => remoteMedia.authorize(req, resource),
+    send(sessionId, event, data) {
+      for (const room of rooms.values()) if (room.hostSessionId === sessionId)
+        for (const client of room.clients) if (client.res.writableLength < 65_536) client.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
     close() {
       remoteMedia.close();
       for (const room of [...rooms.values()]) removeRoom(room);

@@ -1156,6 +1156,10 @@ form {
 @keyframes tp-toast { from { opacity: 0; transform: translate(-50%, 12px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .toast > svg { flex: none; color: var(--sub); }
+.toast.lk-note { padding: 14px 20px; }
+.lk-toast > span { flex: 1; min-width: 0; }
+.lk-toast .tp-btn.small { flex: none; min-height: 44px; }
+.lk-toast .icon-button { width: 44px; height: 44px; }
 .program {
   padding: 18px 0;
   border-bottom: 1px solid var(--hair);

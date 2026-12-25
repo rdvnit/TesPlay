@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { addAbortSignal } from 'node:stream';
 import { rateLimit } from 'express-rate-limit';
-import { readBytes } from './media.js';
+import { readBytes, requestRemote } from './media.js';
 import { validateYouTubeId } from './youtube.js';
 
 const SITE = 'https://sponsor.ajay.app';
@@ -26,19 +26,20 @@ export function sponsorSegments(answer, videoId) {
   return merged.slice(0, MAX_SEGMENTS);
 }
 
-export function createSponsorBlock({ fetch: request = fetch, now = Date.now, timeout = TIMEOUT_MS } = {}) {
+export function createSponsorBlock({ request = requestRemote, now = Date.now, timeout = TIMEOUT_MS } = {}) {
   const cache = new Map(), flights = new Map();
   async function ask(videoId) {
     const url = new URL(`/api/skipSegments/${createHash('sha256').update(videoId).digest('hex').slice(0, 4)}`, SITE);
     url.searchParams.set('categories', JSON.stringify(CATEGORIES));
     url.searchParams.set('actionTypes', '["skip"]');
-    const response = await request(url, { redirect: 'manual', headers: { Accept: 'application/json', 'User-Agent': 'TesPlay' }, signal: AbortSignal.timeout(timeout) });
-    if (response.status !== 200) {
-      await response.body?.cancel();
-      if (response.status === 404) return [];
+    const signal = AbortSignal.timeout(timeout);
+    const response = await request(url, { headers: { Accept: 'application/json' }, allowedPrivateHosts: [], timeout, signal });
+    if (response.statusCode !== 200) {
+      response.resume();
+      if (response.statusCode === 404) return [];
       throw new Error('SponsorBlock did not answer.');
     }
-    return sponsorSegments(JSON.parse((await readBytes(Readable.fromWeb(response.body), MAX_BYTES)).toString('utf8')), videoId);
+    return sponsorSegments(JSON.parse((await readBytes(addAbortSignal(signal, response), MAX_BYTES)).toString('utf8')), videoId);
   }
   async function load(videoId) {
     const record = await ask(videoId).then(segments => ({ segments, life: FOUND_MS }), () => ({ segments: [], life: FAILED_MS }));
