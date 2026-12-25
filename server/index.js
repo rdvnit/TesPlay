@@ -19,6 +19,7 @@ import { registerAccountRoutes } from "./account-routes.js";
 import { registerRemoteRoutes } from "./remote.js";
 import { createMediaService } from "./media.js";
 import { titleArtwork } from "./title-artwork.js";
+import { createChannelLogos } from "./channel-logos.js";
 import { createTranscoder } from "./transcoder.js";
 import { createProcessing } from "./processing.js";
 import { registerQrAuthRoutes } from "./qr-auth.js";
@@ -190,6 +191,9 @@ export async function createApp(options = {}) {
   const viewableItem = (req) => rules.viewableItem(req, ownedItem(req));
   ctx.authorizeRemoteMedia = (req, resource) => remote.authorizeMedia(req, resource);
   ctx.media = createMediaService(ctx, options.providerDependencies);
+  ctx.channelLogos = createChannelLogos({ dataDir: ctx.dataDir, request: options.providerDependencies ? options.providerDependencies.logoRequest ?? null : undefined });
+  if (store.db.prepare("SELECT 1 FROM connections WHERE type IN ('xtream','m3u') LIMIT 1").get()) void ctx.channelLogos.prepare();
+  else void ctx.channelLogos.start();
   ctx.transcoder = options.transcoder ?? createTranscoder();
   const processing = createProcessing({ db: store.db, media: ctx.media, transcoder: ctx.transcoder });
   ctx.media.playback = processing.playback;
@@ -241,7 +245,7 @@ export async function createApp(options = {}) {
   app.delete(["/api/media/:token", "/api/v1/media/:token"], ctx.media.releaseHandler);
   app.use("/api", (req, res, next) => {
     const json = res.json.bind(res);
-    res.json = (body) => json(titleArtwork(body, !!ctx.titleArtwork?.configured()));
+    res.json = (body) => json(titleArtwork(body, !!ctx.titleArtwork?.configured(), ctx.channelLogos));
     next();
   });
   registerSessionRoutes(app, { store, remote, publicUrl, qrAuth });
@@ -369,6 +373,7 @@ export async function createApp(options = {}) {
       setupCodes.close();
       remote.close();
       ctx.transcoder.close();
+      ctx.channelLogos.close();
       store.close();
     },
   };

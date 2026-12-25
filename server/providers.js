@@ -21,6 +21,7 @@ import { readdir, stat } from "node:fs/promises";
 import { isIP } from "node:net";
 import path from "node:path";
 import { XMLParser } from "fast-xml-parser";
+import { channelCountry } from "./channel-logos.js";
 import { createGuideCache, m3uGuideUrls, channelKey } from "./xmltv.js";
 import { createTmdb, DISCOVER, matchLibrary } from "./tmdb.js";
 import { registerOpenSubtitlesRoutes } from "./opensubtitles.js";
@@ -370,6 +371,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       description: cleanText(x.plot),
       year: String(x.year || scalarText(x.releaseDate).slice(0, 4) || name.year || ""),
       ...(k !== "live" ? { ...xtreamRatings(x), ...tmdbHint(x.tmdb || x.tmdb_id) } : {}),
+      ...(k === "live" && x.epg_channel_id ? { guideId: String(x.epg_channel_id) } : {}),
       ...(k === "live" && String(x.tv_archive) === "1" ? { catchupDays: Math.min(30, Number(x.tv_archive_duration) || 1) } : {}),
       category,
     }),
@@ -381,6 +383,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       id: x.id,
       title: name.title,
       ...(x.catchup ? { catchupDays: x.catchup.days } : {}),
+      ...(x.epgId ? { guideId: x.epgId } : {}),
       category,
       type: "live",
       poster: x.logo,
@@ -1036,6 +1039,8 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         const categoryLabels = new Map(
           categories.map((entry) => [entry.id, entry.label]),
         );
+        const live = kinds.indexOf("live");
+        if (live >= 0) ctx.channelLogos?.scan(views[live].entries, (entry) => ({ title: entry.item.title, country: channelCountry(categoryLabels.get(entry.category) || "Live TV"), id: entry.item.guideId }));
         const categoryCounts = new Map(views.flatMap((view) => [...view.counts]));
         paged.items = paged.items.map((item) => ({
           ...item,
@@ -1056,6 +1061,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
         const view = catalogView(req, c, await playlist(c, force), "live", (x) => !isSeparatorName(x.title),
           (x) => x.category || '__ungrouped__', playlistReader);
         const paged = catalogPage([view], req.query);
+        ctx.channelLogos?.scan(view.entries, (entry) => ({ title: entry.item.title, country: channelCountry(entry.category), id: entry.item.guideId }));
         paged.items = paged.items.map((item) => ({
           ...itemBase(c, item),
           poster: art(req, c, item.poster),

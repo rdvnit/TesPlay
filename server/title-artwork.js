@@ -1,4 +1,4 @@
-import { channelCountry, channelLogo } from "./channel-logos.js";
+import { channelCountry } from "./channel-logos.js";
 
 const sources = new Set(["plex", "xtream", "jellyfin", "emby", "silo", "stremio", "channels"]);
 const text = (value) => typeof value === "string" ? value : "";
@@ -17,23 +17,24 @@ function decorate(item, enabled) {
   return rest;
 }
 
-function decorateChannel(item) {
-  const country = plain(item.poster) && channelCountry(text(item.categoryLabel) || text(item.category));
-  if (!country) return item;
-  const title = text(item.title).slice(0, 200), logo = channelLogo(title, country);
-  return logo ? { ...item, poster: `${item.poster || "/api/media/none"}?${new URLSearchParams({ art: "live.logo", t: title, c: country })}` } : item;
+function decorateChannel(item, logos) {
+  const { guideId, ...rest } = item;
+  if (!logos || !plain(item.poster)) return guideId === undefined ? item : rest;
+  const title = text(item.title).slice(0, 200), country = channelCountry(text(item.categoryLabel) || text(item.category)), id = text(guideId).slice(0, 100);
+  if (logos.find(title, country, id)) rest.poster = `${item.poster || "/api/media/none"}?${new URLSearchParams({ art: "live.logo", t: title, ...(country ? { c: country } : {}), ...(id ? { i: id } : {}) })}`;
+  return rest;
 }
 
-export function titleArtwork(value, enabled, depth = 0) {
+export function titleArtwork(value, enabled, logos, depth = 0) {
   if (depth > 6 || !value || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((entry) => titleArtwork(entry, enabled, depth + 1));
+  if (Array.isArray(value)) return value.map((entry) => titleArtwork(entry, enabled, logos, depth + 1));
   if (Object.getPrototypeOf(value) !== Object.prototype) return value;
   if (typeof value.id === "string" && ["movie", "series", "episode"].includes(value.type) && sources.has(value.providerType)) value = decorate(value, enabled);
-  else if (typeof value.id === "string" && value.type === "live" && ["xtream", "m3u"].includes(value.providerType)) value = decorateChannel(value);
+  else if (typeof value.id === "string" && value.type === "live" && ["xtream", "m3u"].includes(value.providerType)) value = decorateChannel(value, logos);
   let copy;
   for (const [key, entry] of Object.entries(value)) {
     if (!entry || typeof entry !== "object") continue;
-    const next = titleArtwork(entry, enabled, depth + 1);
+    const next = titleArtwork(entry, enabled, logos, depth + 1);
     if (next !== entry) (copy ??= { ...value })[key] = next;
   }
   return copy || value;
@@ -41,8 +42,8 @@ export function titleArtwork(value, enabled, depth = 0) {
 
 export function readArtwork(query = {}) {
   if (query.art === "live.logo") {
-    const url = channelLogo(text(query.t).slice(0, 200), text(query.c))?.url;
-    return url ? { url } : null;
+    const title = text(query.t).slice(0, 200);
+    return title ? { logo: [title, text(query.c).slice(0, 4) || null, text(query.i).slice(0, 100)] } : null;
   }
   const [, kind, image] = /^(movie|series)\.(poster|backdrop|s\d{1,4}e\d{1,5})$/.exec(text(query.art)) || [];
   const title = text(query.t);

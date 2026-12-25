@@ -692,8 +692,12 @@ export function createMediaService(ctx, { requestRemote: requestArtwork = reques
           onSocket: retainSocket,
         });
       };
-      if (wanted && item.kind === "artwork" && (wanted.url || ctx.titleArtwork?.configured())) try {
-        const url = wanted.url || await ctx.titleArtwork.artwork(wanted);
+      if (wanted?.logo && item.kind === "artwork") {
+        const logo = await ctx.channelLogos?.open(...wanted.logo);
+        if (logo) { upstream = logo; item = { ...item, url: logo.finalUrl }; }
+        else brief = true;
+      } else if (wanted && item.kind === "artwork" && ctx.titleArtwork?.configured()) try {
+        const url = await ctx.titleArtwork.artwork(wanted);
         if (url) {
           const response = await open({ url, headers: {}, allowedPrivateHosts: [] }, 8000);
           if (response.statusCode === 200) { upstream = response; item = { ...item, url }; }
