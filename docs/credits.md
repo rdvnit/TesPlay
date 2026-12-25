@@ -25,7 +25,7 @@ TesPlayer's controls use SVG artwork adapted from Mux's [Sutro theme](https://pl
 
 ## Channel logos
 
-Turkish and Dutch TV channels show logos from these collections. `server/channel-logos.json` holds the channel names and image addresses; the images are loaded from those addresses and are not part of TesPlay. The logos are trademarks of their channels.
+Live channels from IPTV lists show logos from these collections. Your TesPlay server downloads the lists of names and image addresses from tv-logos and iptv-org, saves the logos that match your channels in its data folder, and checks the lists for changes once a week. The images are not part of TesPlay. `server/channel-logos.json` holds checked names and image addresses for Turkish and Dutch channels, some of them from picons. The logos are trademarks of their channels.
 
 - [tv-logos](https://github.com/tv-logo/tv-logos), offered under Creative Commons ShareAlike licenses (CC BY-SA and CC BY-NC-SA)
 - [iptv-org database](https://github.com/iptv-org/database), released under the [Unlicense](https://github.com/iptv-org/database/blob/master/LICENSE)
@@ -39,6 +39,10 @@ The logos in `src/assets/sources` show which service a source belongs to. They a
 - Channels DVR, Crunchyroll, Emby, Google Drive, Jellyfin, Plex, Silo and YouTube: [selfh.st icons](https://selfh.st/icons/), offered under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dark square behind the Plex logo is removed, because TesPlay draws its own.
 - Stremio: [Simple Icons](https://simpleicons.org), released under CC0 1.0, in Stremio's own purple with a white play symbol.
 - IPTV has no logo of its own and uses the TV symbol from [Lucide](https://lucide.dev), and local files use its folder symbol. Both are released under the ISC license.
+
+## SponsorBlock
+
+"Skip sponsors on YouTube" uses SponsorBlock data under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) from https://sponsor.ajay.app. TesPlay merges overlapping parts and leaves out very short ones. When the setting is on, the TesPlay server sends SponsorBlock the first four characters of the video ID's hash, not the video ID or who is watching.
 
 ## TMDB
 

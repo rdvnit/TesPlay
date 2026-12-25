@@ -33,6 +33,10 @@ Cloudflare Tunnel and Access are optional. Use your chosen HTTPS reverse proxy o
 
 `YOUTUBE_ENABLED` defaults to `false` for native installs. The optional Compose `youtube` profile supplies the internal resolver; the default app image has no yt-dlp installed. See [resolver setup](../README.md#optional-youtube-resolver) for the commands and version pin. YouTube playback uses TesPlayer only and requires the resolver to be available. `YOUTUBE_MAX_HEIGHT` (480, 720 or 1080) sets the picture-size limit for every screen; leave it unset to use 720p, or 1080p on screens classed as newer.
 
+The Docker resolver keeps yt-dlp up to date by itself. `YT_DLP_VERSION` is the version it starts with. Once a day it looks for a newer one, checks it against the checksum PyPI lists, tests it and stores it in the `yt-dlp-versions` volume, which needs no backup. A version must be at least a day old. If the test fails, the working version stays. This needs outbound access to pypi.org and files.pythonhosted.org. Set `YT_DLP_AUTO_UPDATE=false` to stay on the built-in version. The other packages yt-dlp uses stay at the version in the image; renew them now and then with `docker compose --profile youtube build --no-cache youtube`. Native installs are not updated.
+
+Channel logos need outbound access to GitHub and iptv-org. Without it, channels keep the logo from your list.
+
 Hardware video encoding is used only when the container can see a GPU device. Docker Desktop on a Mac has none, so conversion uses libx264. On a Linux host with Intel or AMD graphics, add `devices: ["/dev/dri:/dev/dri"]` to the `app` service and give the `node` user access to the render group; the server then picks VAAPI or QSV when the policy's hardware acceleration is `auto`.
 
 The TMDB key for Discover, posters and title logos is entered by the owner in **Settings → Server**. A native install can set `TMDB_API_KEY` in `.env` instead, and that value wins. The supplied Compose file does not pass it to the container. The OpenSubtitles key and account are entered in **Settings → Server** only.

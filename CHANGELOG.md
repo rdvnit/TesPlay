@@ -2,7 +2,22 @@
 
 ## Unreleased
 
-This update closes security problems found in a review of 0.3.0. Update when you can.
+This update adds skip buttons, linked screens and YouTube's own subtitles, and closes security problems found in a review of 0.3.0. Update when you can.
+
+### New
+
+- **Skip Intro, Skip credits and Next episode:** buttons at the marked parts of a title from Plex, Jellyfin, Emby or Silo. "Show skip buttons" in Settings › Playback turns them off. Based on an idea from FreeStuffCrazy.
+- **Skip sponsors on YouTube:** a skip button, or automatic skipping. Off by default. It uses [SponsorBlock](https://sponsor.ajay.app).
+- **YouTube's own subtitles:** the subtitles of the video itself, automatic captions and a translation into your subtitle language. OpenSubtitles, upload and paste no longer show for YouTube. Based on an idea from Drive-In.
+- **Linked screens:** watch the same video in step on your other signed-in screens, such as the rear screen, an iPad or a phone. Play, pause, skip and speed work for everyone; sound, subtitles and quality stay separate. Based on an idea from FreeStuffCrazy.
+- **Steering wheel controls:** the car's next and previous buttons change the episode or queue item, and skip forward or back when there is none. This uses the browser's standard media buttons, so it depends on the car's software.
+- **Channel logos for IPTV lists from every country:** TesPlay matches each channel by name, country and guide ID, saves the logos on your server and checks for changes every week. Channels without a clear match keep the logo from your list.
+- **Daily yt-dlp updates:** the Docker YouTube resolver looks for a new version every day, tests it first and keeps the working one if the test fails. `YT_DLP_AUTO_UPDATE=false` turns this off.
+- **Source logos:** sources show their own logo wherever they are listed, in Settings, on Home and on the phone.
+
+To update, rebuild `app` and, if you use it, `youtube` together. Compose creates a new `yt-dlp-versions` volume, which needs no backup.
+
+### Security
 
 - Another account's own source can only use an address on your home network after you turn on "Can use home network addresses" for that person in Settings › Accounts. Sources they already had keep working at the same address.
 - Changing the address of a source asks for its password again (for Plex, the token). A Jellyfin, Emby or Silo account without a password has to be removed and added again.
@@ -20,7 +35,6 @@ This update closes security problems found in a review of 0.3.0. Update when you
 - When Plex can't be reached for a moment, Home tries again instead of keeping bare library names until you open a new tab. The library tiles now show artwork.
 - Servers whose DNS returns made-up addresses in 198.18.0.0/15, as some VPN tools do, can't reach their sources. Turn that DNS option off for TesPlay.
 - The Docker images are pinned to exact versions of Node and cloudflared.
-- Sources show their own logo wherever they are listed, in Settings, on Home and on the phone.
 
 ## 0.3.0 (2026-12-24)
 
