@@ -18,6 +18,11 @@ This update adds skip buttons, linked screens and YouTube's own subtitles, and c
 
 To update, rebuild `app` and, if you use it, `youtube` together. Compose creates a new `yt-dlp-versions` volume, which needs no backup.
 
+### Faster
+
+- Plex pictures load at the size a screen shows instead of the original size, so Home uses far less memory and data. If Plex can't resize a picture, TesPlay shows the original.
+- An IPTV film or episode you just opened starts without asking your provider for the same details again.
+
 ### Security
 
 - Another account's own source can only use an address on your home network after you turn on "Can use home network addresses" for that person in Settings › Household accounts. Sources they already had keep working at the same address.

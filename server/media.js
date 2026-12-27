@@ -120,6 +120,12 @@ export function validateRemoteUrl(input) {
   return u;
 }
 
+export function plexOriginal(input) {
+  const u = new URL(input);
+  const original = u.pathname.endsWith("/photo/:/transcode") && u.searchParams.get("url");
+  return original && /^\/library\//.test(original) ? new URL(original, u).toString() : null;
+}
+
 export async function requestRemote(input, options = {}, depth = 0) {
   options.signal?.throwIfAborted();
   const u = validateRemoteUrl(input);
@@ -765,6 +771,12 @@ export function createMediaService(ctx, { requestRemote: requestInjected = reque
           headers: { ...item.headers, ...(req.headers.range ? { Range: req.headers.range } : {}) }, allowedPrivateHosts: item.allowedPrivateHosts,
           timeout: 45000, signal: controller.signal, onSocket: retainSocket,
         });
+      }
+      // A Plex server whose photo resizer fails can still send the original.
+      const original = item.kind === "artwork" && upstream.statusCode >= 400 && plexOriginal(item.url);
+      if (original) {
+        upstream.resume();
+        upstream = await open({ ...item, headers, url: original }, 45000);
       }
       const contentType = String(
         upstream.headers["content-type"] || "application/octet-stream",
