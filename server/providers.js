@@ -634,6 +634,14 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       }),
     );
   }
+  // Plex keeps original artwork, often far larger than a card. Its own resizer sends what the screen needs.
+  function plexPicture(c, value, width, height) {
+    const url = webUrl(value, c.config.url);
+    if (url.origin !== new URL(c.config.url).origin || !/^\/library\/(?:metadata|sections|collections)\/\d+\/(?:thumb|art|composite)(?:\/|$)/.test(url.pathname)) return url.toString();
+    const sized = new URL("/photo/:/transcode", c.config.url);
+    sized.search = new URLSearchParams({ url: url.pathname + url.search, width: String(width), height: String(height), minSize: "1", upscale: "0" });
+    return sized.toString();
+  }
   function plexItem(req, c, x, token, root = false) {
     const poster = x.type === "episode" ? x.grandparentThumb || x.parentThumb || x.thumb : root ? x.composite || x.thumb : x.thumb;
     const folder =
@@ -665,13 +673,13 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
       poster: art(
         req,
         c,
-        poster ? webUrl(poster, c.config.url).toString() : null,
+        poster ? plexPicture(c, poster, 400, 600) : null,
         plexHeaders(c, token),
       ),
       backdrop: art(
         req,
         c,
-        x.art ? webUrl(x.art, c.config.url).toString() : null,
+        x.art ? plexPicture(c, x.art, 1280, 720) : null,
         plexHeaders(c, token),
       ),
       description: cleanText(x.summary),
@@ -1441,19 +1449,17 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
           const match = /^(\d+):(\d+):([a-zA-Z0-9]{1,8})$/.exec(id);
           if (!match) throw providerError("Invalid episode.");
           await ensureXtream(req,c,"series",match[1]);
-          const data = await xtream(c, "get_series_info", {
-            series_id: match[1],
-          });
-          const episode = Object.values(data.episodes || {})
+          const find = async (force) => Object.values((await catalogCached(c, `series:${match[1]}`, () => xtream(c, "get_series_info", { series_id: match[1] }), force))?.episodes || {})
             .flatMap(array)
             .find((x) => episodeId(x) === match[2]);
+          const episode = await find() || await find(true);
           if (!episode) throw providerError("Episode not found.", 404);
           category = "series";
           streamId = match[2];
           extension = String(episode.container_extension || "mp4");
         } else if (kind === "movie") {
           await ensureXtream(req,c,"movie",id);
-          const data = await xtream(c, "get_vod_info", { vod_id: numeric(id) });
+          const data = await cached(`${cacheKey(c)}:vod-info:${numeric(id)}`, () => xtream(c, "get_vod_info", { vod_id: numeric(id) }), 3600);
           if (!data.movie_data) throw providerError("Movie not found.", 404);
           category = "movie";
           streamId = numeric(id);
