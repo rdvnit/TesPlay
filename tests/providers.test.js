@@ -499,7 +499,7 @@ test(
         res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
         return res.end("#EXTM3U\n#EXTINF:4,\nsegment.ts\n");
       }
-      if (u.pathname.includes("/thumb/")) {
+      if (u.pathname === "/photo/:/transcode" && u.searchParams.get("url") === "/library/metadata/12/thumb/123") {
         res.setHeader("Content-Type", "image/jpeg");
         return res.end("artwork");
       }
