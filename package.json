@@ -12,15 +12,15 @@
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test tests/*.test.js",
     "check": "tsc -b",
-    "build:player": "npm run build --workspace @canvas-stream-player/contracts && npm run build --workspace @canvas-stream-player/player",
+    "build:player": "npm run build --workspace @tesplay/contracts && npm run build --workspace @tesplay/player",
     "sync:player": "node scripts/sync-tesplayer.mjs",
     "check:player": "node scripts/sync-tesplayer.mjs --check",
     "refresh:player": "node scripts/sync-tesplayer.mjs --refresh-digests",
     "pretest": "npm run check:player && npm run build:player"
   },
   "dependencies": {
-    "@canvas-stream-player/contracts": "0.0.0",
-    "@canvas-stream-player/player": "0.1.0",
+    "@tesplay/contracts": "0.0.0",
+    "@tesplay/player": "0.1.0",
     "@fontsource/anton": "5.3.0",
     "@fontsource/inter": "5.3.0",
     "@mediabunny/ac3": "1.60.0",

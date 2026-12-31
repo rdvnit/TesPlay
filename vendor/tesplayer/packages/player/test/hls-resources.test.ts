@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { HlsResources } from '../src/hls-resources.js';

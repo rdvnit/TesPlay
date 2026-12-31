@@ -9,8 +9,8 @@ import type {
   PlayerPolicy,
   PlayerSnapshot,
   PlayerSubtitleCue,
-} from '@canvas-stream-player/contracts';
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
+} from '@tesplay/contracts';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
 import {
   ALL_FORMATS,
   BufferSource,
@@ -264,7 +264,7 @@ async function directRepresentationId(response: Response): Promise<string | null
   const digest = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(
-      `canvas-stream-player-media-representation-v1\0${response.url}\0${etag}\0${String(total)}`,
+      `tesplay-media-representation-v1\0${response.url}\0${etag}\0${String(total)}`,
     ),
   );
   return `mr1_${base64Url(new Uint8Array(digest))}`;
@@ -297,7 +297,7 @@ function audioContextState(
   return context.state === 'interrupted' ? 'suspended' : context.state;
 }
 
-export class CanvasPlayerEngine implements PlayerEngine {
+export class TesPlayerEngine implements PlayerEngine {
   readonly capabilities;
   private readonly renderer: CanvasRenderer;
   private readonly services: PlayerEngineServices;
@@ -2603,7 +2603,7 @@ export class CanvasPlayerEngine implements PlayerEngine {
     const observedRepresentation =
       endpoint.route === 'direct'
         ? await directRepresentationId(response)
-        : response.headers.get('x-csp-representation-id');
+        : response.headers.get('x-tesplay-representation-id');
     if (
       endpoint.representationId !== undefined &&
       observedRepresentation !== endpoint.representationId
@@ -3946,5 +3946,5 @@ export class CanvasPlayerEngine implements PlayerEngine {
 }
 
 export function createPlayerEngine(options: PlayerEngineOptions): PlayerEngine {
-  return new CanvasPlayerEngine(options);
+  return new TesPlayerEngine(options);
 }

@@ -1,5 +1,6 @@
 import { defaultParental } from "./parental.js";
 import { initializeStoreSchema } from "./store-schema.js";
+import { renameOldDatabase } from "./database-file.js";
 import { installBrowserSessions } from './browser-sessions.js';
 import { validatePlayerPreferences, defaultPlayerPreferences } from './player-preferences.js';
 import { DatabaseSync } from "node:sqlite";
@@ -52,7 +53,7 @@ const roundedUse = ({ plays, seconds }) => ({ plays: Math.round(plays * 100) / 1
 export function createStore({ dataDir = resolve("data"), encryptionKey } = {}) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const key = loadEncryptionKey(dataDir, encryptionKey);
-  const dbPath = resolve(dataDir, "aperture.sqlite");
+  const dbPath = renameOldDatabase(dataDir);
   const db = new DatabaseSync(dbPath);
   chmodSync(dbPath, 0o600);
   initializeStoreSchema(db, { itemKey });

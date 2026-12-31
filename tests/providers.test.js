@@ -54,7 +54,7 @@ async function listen(app, host = "127.0.0.1") {
   };
 }
 async function fixture(t, options = {}) {
-  const temp = await mkdtemp(path.join(os.tmpdir(), "aperture-provider-"));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "tesplay-provider-"));
   const app = express();
   app.use(express.json());
   const connections = options.connections || new Map();
@@ -720,7 +720,7 @@ test("Plex PIN is session-bound and Home switching saves the resource token only
 
 test("Drive OAuth validates state/session, uses PKCE, refreshes tokens, filters folders and preserves page tokens", async (t) => {
   const previous = process.env.PUBLIC_URL;
-  process.env.PUBLIC_URL = "https://aperture.example";
+  process.env.PUBLIC_URL = "https://tesplay.example";
   t.after(() => {
     if (previous === undefined) delete process.env.PUBLIC_URL;
     else process.env.PUBLIC_URL = previous;
@@ -737,7 +737,7 @@ test("Drive OAuth validates state/session, uses PKCE, refreshes tokens, filters 
           assert.ok(body.get("code_verifier").length >= 43);
           assert.equal(
             body.get("redirect_uri"),
-            "https://aperture.example/api/drive/callback",
+            "https://tesplay.example/api/drive/callback",
           );
           return {
             access_token: "drive-access-secret",
@@ -1485,8 +1485,8 @@ test('owned local files expose the same representation across ranges and change 
   const id=f.add('local',{rootPath:f.temp}),itemId=Buffer.from('representation.mp4').toString('base64url');
   const playback=await(await f.request(`/api/playback?connectionId=${id}&itemId=${itemId}&kind=video`)).json();
   const first=await f.request(playback.url,{headers:{Range:'bytes=0-3'}});await first.arrayBuffer();const second=await f.request(playback.url,{headers:{Range:'bytes=4-7'}});await second.arrayBuffer();
-  const identity=first.headers.get('x-csp-representation-id');assert.match(identity,/^mr1_[A-Za-z0-9_-]{43}$/);assert.equal(second.headers.get('x-csp-representation-id'),identity);
-  await writeFile(file,Buffer.from('changed file content'));const changed=await f.request(playback.url);await changed.arrayBuffer();assert.notEqual(changed.headers.get('x-csp-representation-id'),identity);
+  const identity=first.headers.get('x-tesplay-representation-id');assert.match(identity,/^mr1_[A-Za-z0-9_-]{43}$/);assert.equal(second.headers.get('x-tesplay-representation-id'),identity);
+  await writeFile(file,Buffer.from('changed file content'));const changed=await f.request(playback.url);await changed.arrayBuffer();assert.notEqual(changed.headers.get('x-tesplay-representation-id'),identity);
 });
 
 test('Plex plays the original file and never asks for a conversion unless the account allows it',async t=>{

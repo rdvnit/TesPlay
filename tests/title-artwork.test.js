@@ -120,7 +120,7 @@ test("an image comes from TMDB first and from the source when TMDB has none or f
   }
   assert.equal(state.favorites.find((i) => i.id === "3").poster, items["Bare film"].poster);
   imageStatus = 404;
-  const other = await fetch(app.base + items["The Godfather"].poster.replace("t=The+Godfather", "t=The+Godfather%21"), { headers: { cookie: "aperture_session=fixture-owner-token-000000000000000000" } });
+  const other = await fetch(app.base + items["The Godfather"].poster.replace("t=The+Godfather", "t=The+Godfather%21"), { headers: { cookie: "tesplay_session=fixture-owner-token-000000000000000000" } });
   assert.equal(await other.text(), "https://image.tmdb.org/t/p/w500/p238.jpg", "a picture that was already fetched is kept");
   assert.ok(asked.filter((x) => x.url.includes("tmdb.org")).every((x) => !Object.keys(x.headers).length), "nothing private goes to TMDB");
   assert.equal((await app.request("/settings/tmdb", { key: "" }, "PUT")).status, 200);
@@ -134,7 +134,7 @@ test("a missing TMDB picture shows the source's own for a short time", async (t)
   const c = (await app.request("/connections", { type: "xtream", name: "IPTV", config: { url: "https://tv.example", username: "u", password: "p" } })).data;
   await app.request("/settings/tmdb", { key: KEY }, "PUT");
   const item = (await app.request(`/catalog?connectionId=${c.id || c.connection?.id}&kind=movie`)).data.items[0];
-  const response = await fetch(app.base + item.poster, { headers: { cookie: "aperture_session=fixture-owner-token-000000000000000000" } });
+  const response = await fetch(app.base + item.poster, { headers: { cookie: "tesplay_session=fixture-owner-token-000000000000000000" } });
   assert.equal(await response.text(), "https://images.example/own.jpg");
   assert.equal(response.headers.get("cache-control"), "private, max-age=300");
 });

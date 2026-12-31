@@ -4,11 +4,11 @@ import type {
   PlayerEngineServices,
   PlayerEvent,
   PlayerLoadRequest,
-} from '@canvas-stream-player/contracts';
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
+} from '@tesplay/contracts';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALL_FORMATS, BufferSource, Input } from 'mediabunny';
-import { CanvasPlayerEngine } from '../src/engine.js';
+import { TesPlayerEngine } from '../src/engine.js';
 import type {
   EnginePipeline,
   PlayerEngineDependencies,
@@ -141,9 +141,9 @@ function engineWith(
   dependencies: PlayerEngineDependencies,
   serviceOverrides: Partial<PlayerEngineServices> = {},
   audioContext?: AudioContext,
-): CanvasPlayerEngine {
+): TesPlayerEngine {
   const base = services();
-  return new CanvasPlayerEngine({
+  return new TesPlayerEngine({
     canvas: canvas(),
     capabilities,
     services: { ...base, ...serviceOverrides },
@@ -165,13 +165,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('CanvasPlayerEngine operation ownership', () => {
+describe('TesPlayerEngine operation ownership', () => {
   it.each([0, 1, 2])(
     'bounds repeated direct-probe demotions at %s attempts',
     async (limit) => {
       const direct = session('cors-demotion-limit');
       const demote = vi.fn().mockResolvedValue(direct);
-      const player = new CanvasPlayerEngine({
+      const player = new TesPlayerEngine({
         canvas: canvas(),
         capabilities,
         policy: { ...DEFAULT_PLAYER_POLICY, maxRouteDemotions: limit },
@@ -252,7 +252,7 @@ describe('CanvasPlayerEngine operation ownership', () => {
       getContext: () => visible,
       ownerDocument: { createElement: () => buffer },
     } as unknown as HTMLCanvasElement;
-    const engine = new CanvasPlayerEngine({
+    const engine = new TesPlayerEngine({
       canvas: surface,
       capabilities,
       services: services(),
@@ -604,7 +604,7 @@ describe('CanvasPlayerEngine operation ownership', () => {
       frameRate: 25,
     });
     const events: PlayerEvent[] = [];
-    const engine = new CanvasPlayerEngine({
+    const engine = new TesPlayerEngine({
       canvas: canvas(),
       capabilities,
       policy: {
@@ -648,7 +648,7 @@ describe('CanvasPlayerEngine operation ownership', () => {
 
   it('applies the startup deadline across hung metadata inspection', async () => {
     const input = { dispose: vi.fn() };
-    const engine = new CanvasPlayerEngine({
+    const engine = new TesPlayerEngine({
       canvas: canvas(),
       capabilities,
       policy: {
@@ -679,7 +679,7 @@ describe('CanvasPlayerEngine operation ownership', () => {
     let disposals = 0;
     const pending = deferred<EnginePipeline>();
     const input = { dispose: () => disposals++ };
-    const engine = new CanvasPlayerEngine({
+    const engine = new TesPlayerEngine({
       canvas: canvas(),
       capabilities,
       policy: {
@@ -991,7 +991,7 @@ describe('CanvasPlayerEngine operation ownership', () => {
   });
 });
 
-describe('CanvasPlayerEngine live subtitle startup', () => {
+describe('TesPlayerEngine live subtitle startup', () => {
   it('settles initial live cues and owns refresh until disposal', async () => {
     vi.useFakeTimers();
     const media = session('live-captions');
@@ -1050,7 +1050,7 @@ describe('CanvasPlayerEngine live subtitle startup', () => {
   });
 });
 
-describe('CanvasPlayerEngine reentrancy and terminal lifecycle', () => {
+describe('TesPlayerEngine reentrancy and terminal lifecycle', () => {
   it('aborts the exact selection signal on a current timeout and preserves playback', async () => {
     vi.useFakeTimers();
     const selectable = session('selection-signal');
@@ -1067,7 +1067,7 @@ describe('CanvasPlayerEngine reentrancy and terminal lifecycle', () => {
     });
     const selectionSignal: { current: AbortSignal | null } = { current: null };
     const input = { dispose: vi.fn() };
-    const engine = new CanvasPlayerEngine({
+    const engine = new TesPlayerEngine({
       canvas: canvas(),
       capabilities,
       policy: {
@@ -1152,7 +1152,7 @@ describe('CanvasPlayerEngine reentrancy and terminal lifecycle', () => {
         forced: false,
       });
       const signal: { current: AbortSignal | null } = { current: null };
-      const engine = new CanvasPlayerEngine({
+      const engine = new TesPlayerEngine({
         canvas: canvas(),
         capabilities,
         policy: {
@@ -1387,7 +1387,7 @@ describe('CanvasPlayerEngine reentrancy and terminal lifecycle', () => {
     async (command) => {
       vi.useFakeTimers();
       let opens = 0;
-      const engine = new CanvasPlayerEngine({
+      const engine = new TesPlayerEngine({
         canvas: canvas(),
         capabilities,
         policy: {
@@ -1626,7 +1626,7 @@ describe('CanvasPlayerEngine reentrancy and terminal lifecycle', () => {
   });
 });
 
-describe('CanvasPlayerEngine AudioContext ownership', () => {
+describe('TesPlayerEngine AudioContext ownership', () => {
   class FakeAudioContext {
     state: AudioContextState = 'suspended';
     currentTime = 0;
@@ -1664,7 +1664,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
       const audio = new FakeAudioContext();
       audio.state = 'running';
       audio.currentTime = 4;
-      const player = new CanvasPlayerEngine({
+      const player = new TesPlayerEngine({
         canvas: canvas(),
         audioContext: audio as unknown as AudioContext,
         capabilities,
@@ -1704,7 +1704,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
     const audio = new FakeAudioContext();
     audio.state = 'running';
     audio.currentTime = 4;
-    const player = new CanvasPlayerEngine({
+    const player = new TesPlayerEngine({
       canvas: canvas(),
       audioContext: audio as unknown as AudioContext,
       capabilities,
@@ -1762,7 +1762,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
       const createPacketSink =
         vi.fn<NonNullable<PlayerEngineDependencies['createPacketSink']>>();
       const events: PlayerEvent[] = [];
-      const player = new CanvasPlayerEngine({
+      const player = new TesPlayerEngine({
         canvas: canvas(),
         ...(state === 'unavailable'
           ? {}
@@ -1808,7 +1808,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
     async (state) => {
       const audio = new FakeAudioContext();
       audio.state = state;
-      const player = new CanvasPlayerEngine({
+      const player = new TesPlayerEngine({
         canvas: canvas(),
         audioContext: audio as unknown as AudioContext,
         capabilities,
@@ -1836,7 +1836,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
         ...emptyPipeline({ dispose: vi.fn() }),
         videoTrack: {} as NonNullable<EnginePipeline['videoTrack']>,
       };
-      const player = new CanvasPlayerEngine({
+      const player = new TesPlayerEngine({
         canvas: canvas(),
         audioContext: audio as unknown as AudioContext,
         capabilities,
@@ -1877,7 +1877,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
       ...emptyPipeline({ dispose: vi.fn() }),
       audioTrack: {} as NonNullable<EnginePipeline['audioTrack']>,
     };
-    const player = new CanvasPlayerEngine({
+    const player = new TesPlayerEngine({
       canvas: canvas(),
       audioContext: audio as unknown as AudioContext,
       capabilities,
@@ -1919,7 +1919,7 @@ describe('CanvasPlayerEngine AudioContext ownership', () => {
     expect(owned.close).toHaveBeenCalledTimes(1);
 
     const injected = new FakeAudioContext();
-    const injectedEngine = new CanvasPlayerEngine({
+    const injectedEngine = new TesPlayerEngine({
       canvas: canvas(),
       audioContext: injected as unknown as AudioContext,
       capabilities,

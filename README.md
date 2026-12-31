@@ -152,7 +152,7 @@ docker compose logs app
 <details>
 <summary><strong>Storage and Docker defaults</strong></summary>
 
-SQLite and the encryption key persist in the `aperture-data` Docker volume. The `./media` folder is mounted read-only at `/media`. Docker includes FFmpeg/FFprobe for stream and phone-video conversion, with a 1 GiB scratch area in memory. Keep the host running while you use TesPlay.
+SQLite and the encryption key persist in the `tesplay` Docker volume. The `./media` folder is mounted read-only at `/media`. Docker includes FFmpeg/FFprobe for stream and phone-video conversion, with a 1 GiB scratch area in memory. Keep the host running while you use TesPlay.
 
 </details>
 
@@ -307,7 +307,7 @@ node --env-file=.env scripts/backup.mjs ./data ./backups
 
 An environment-supplied `ENCRYPTION_KEY` must also be retained; the backup helper records it privately. See [Docker backup and restore](docs/deployment.md#backups-and-moving-hosts) for container commands.
 
-If your Docker installation uses the `aperture` project, follow the [Compose migration steps](docs/deployment.md#upgrading-from-the-aperture-compose-project) after pulling the update and before starting the new containers.
+If you installed TesPlay with Docker before the `tesplay` volume existed, follow the [Compose migration steps](docs/deployment.md#upgrading-an-older-docker-installation) after pulling the update and before starting the new containers.
 
 To update an installation after making a backup:
 

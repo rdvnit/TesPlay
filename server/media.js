@@ -655,7 +655,7 @@ export function createMediaService(ctx, { requestRemote: requestInjected = reque
         const info = await stat(filename);
         if (!info.isFile()) throw providerError("Media file not found.", 404);
         const range = parseRange(req.headers.range, info.size);
-        res.setHeader('X-Csp-Representation-Id', 'mr1_' + createHash('sha256').update(`tesplay-file-v1\0${req.params.token}\0${info.size}\0${info.mtimeMs}\0${info.ino}`).digest('base64url'));
+        res.setHeader('X-TesPlay-Representation-Id', 'mr1_' + createHash('sha256').update(`tesplay-file-v1\0${req.params.token}\0${info.size}\0${info.mtimeMs}\0${info.ino}`).digest('base64url'));
         res.setHeader("Accept-Ranges", "bytes");
         res.setHeader(
           "Content-Type",
@@ -870,7 +870,7 @@ export function createMediaService(ctx, { requestRemote: requestInjected = reque
       }
       const totalMatch = /^bytes \d+-\d+\/(\d+)$/.exec(String(upstream.headers['content-range'] || ''));
       const total = totalMatch?.[1] || (upstream.statusCode === 200 ? upstream.headers['content-length'] : undefined);
-      if (total && /^\d+$/.test(String(total))) res.setHeader('X-Csp-Representation-Id', 'mr1_' + createHash('sha256').update(`tesplay-proxy-v1\0${req.params.token}\0${item.url}\0${total}\0${upstream.headers.etag || ''}\0${upstream.headers['last-modified'] || ''}`).digest('base64url'));
+      if (total && /^\d+$/.test(String(total))) res.setHeader('X-TesPlay-Representation-Id', 'mr1_' + createHash('sha256').update(`tesplay-proxy-v1\0${req.params.token}\0${item.url}\0${total}\0${upstream.headers.etag || ''}\0${upstream.headers['last-modified'] || ''}`).digest('base64url'));
       res.status(upstream.statusCode).setHeader("Content-Type", contentType);
       if (item.kind === "artwork" && upstream.statusCode === 200) res.setHeader("Cache-Control", `private, max-age=${brief ? 300 : 86400}`);
       for (const name of ["content-length", "content-range", "accept-ranges"])

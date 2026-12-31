@@ -1,7 +1,7 @@
 import { it as test } from 'vitest';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { CanvasPlayerEngine } from '../dist/engine.js';
+import { TesPlayerEngine } from '../dist/engine.js';
 import { Input, Logging } from 'mediabunny';
 const testCanvas = () => ({
   width: 1,
@@ -13,7 +13,7 @@ const playlist = (count, prefix, live = false) =>
   Array.from({ length: count }, (_, i) => `#EXTINF:2,\n${prefix}-${i}.ts\n`).join('') +
   (live ? '' : '#EXT-X-ENDLIST\n');
 function fixture(live = false) {
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: { getContext: () => ({}) },
     capabilities: {},
     services: { now: () => performance.now() },
@@ -28,7 +28,7 @@ test('opaque HLS playlists are complete bounded documents, with fresh live reads
     warnings = [];
   let source;
   const remove = Logging.on('warn', (args) => warnings.push(args));
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: testCanvas(),
     capabilities: {},
     services: { now: () => performance.now() },
@@ -89,7 +89,7 @@ test('opaque HLS playlists are complete bounded documents, with fresh live reads
 
 test('temporary HTTP and transport failures retry within a bound while denied and cancelled requests stop', async () => {
   let attempts = 0;
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: testCanvas(),
     capabilities: {},
     services: { now: () => performance.now() },
@@ -229,7 +229,7 @@ test('rolling live resource ownership stays bounded and does not authorize an un
 });
 
 test('a provider can prepare a segment beyond the direct probe deadline', async () => {
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: { getContext: () => ({}) },
     capabilities: {},
     services: { now: () => performance.now() },
@@ -292,7 +292,7 @@ test('cancelling range workers after headers releases their HTTP streams, includ
     response.write('media');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: { getContext: () => ({}) },
     capabilities: {},
     services: { now: () => performance.now() },
@@ -362,7 +362,7 @@ test('startup uses metadata for long films without fetching the tail, but falls 
 });
 
 test('watchdog recovery has a deadline after replacing the operation and publishes a terminal error', async () => {
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: { getContext: () => ({}) },
     capabilities: {},
     services: { now: () => performance.now(), reportDiagnostic: async () => {} },

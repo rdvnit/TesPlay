@@ -494,7 +494,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
     "X-Plex-Product": "TesPlay",
     "X-Plex-Version": "0.1.0",
     "X-Plex-Client-Identifier":
-      c?.config?.clientIdentifier || `aperture-${c?.id || "pairing"}`,
+      c?.config?.clientIdentifier || `tesplay-${c?.id || "pairing"}`,
     ...(token ? { "X-Plex-Token": token } : {}),
   });
   function plexToken(req, c) {
@@ -1618,7 +1618,7 @@ export function registerProviderRoutes(app, ctx, dependencies = {}) {
             "X-Plex-Platform": "Chrome",
             "X-Plex-Product": "TesPlay",
             "X-Plex-Client-Identifier":
-              c.config.clientIdentifier || `aperture-${c.id}`,
+              c.config.clientIdentifier || `tesplay-${c.id}`,
           });
           url = u.toString();
           type = "hls";

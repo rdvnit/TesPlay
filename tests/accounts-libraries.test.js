@@ -71,7 +71,7 @@ test('legacy account preference rows migrate in place and initialized Shorts cho
     original.savePreferences(member.id, {autoPlayNext: true});
     rows = original.db.prepare('SELECT user_id,auto_play_next FROM user_preferences ORDER BY rowid').all();
   } finally { original.close(); }
-  const legacy = new DatabaseSync(join(dataDir, 'aperture.sqlite'));
+  const legacy = new DatabaseSync(join(dataDir, 'tesplay.sqlite'));
   try {
     legacy.exec(`BEGIN;
       ALTER TABLE user_preferences RENAME TO old_user_preferences;
@@ -186,7 +186,7 @@ test('legacy singleton migration preserves the owner, credentials, profiles, ses
   const c=store.saveConnection(owner.id,{type:'youtube',name:'Existing library',config:{apiKey:'existing-fixture-secret'}});
   const token='legacy-test-session-token-of-sufficient-length',session=store.createSession(owner.id,token),profile=store.profiles(owner.id)[0];
   store.saveProgress(profile.id,{id:'abcdefghijk',title:'Saved video',type:'video',source:'YouTube',connectionId:c.id},45,120);store.close();
-  const legacy=new DatabaseSync(join(dir,'aperture.sqlite'));
+  const legacy=new DatabaseSync(join(dir,'tesplay.sqlite'));
   legacy.exec(`PRAGMA foreign_keys=OFF;BEGIN;
     CREATE TABLE users_old (id TEXT PRIMARY KEY,singleton INTEGER NOT NULL UNIQUE DEFAULT 1 CHECK(singleton=1),name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,created_at TEXT NOT NULL);
     INSERT INTO users_old (id,name,email,password_hash,created_at) SELECT id,name,email,password_hash,created_at FROM users;
@@ -423,7 +423,7 @@ test('legacy subtitle preferences migrate without losing captions and new defaul
   const original=createStore({dataDir});
   const user=original.createOwner({name:'Existing viewer',username:'existing',passwordHash:'fixture-hash'}),profile=original.profiles(user.id)[0];
   original.savePlayerPreferences(user.id,profile.id,{subtitleLanguage:'eng',subtitlesEnabled:true});original.close();
-  const legacy=new DatabaseSync(join(dataDir,'aperture.sqlite'));
+  const legacy=new DatabaseSync(join(dataDir,'tesplay.sqlite'));
   legacy.exec('ALTER TABLE profile_player_preferences RENAME TO old_player_preferences; CREATE TABLE profile_player_preferences (profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,subtitle_language TEXT,subtitles_enabled INTEGER NOT NULL DEFAULT 0); INSERT INTO profile_player_preferences SELECT profile_id,subtitle_language,subtitles_enabled FROM old_player_preferences; DROP TABLE old_player_preferences;');
   legacy.close();
   const migrated=createStore({dataDir});

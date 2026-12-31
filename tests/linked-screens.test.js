@@ -178,7 +178,7 @@ test('over HTTP: input is checked, other origins are refused, a remote cannot ta
   assert.equal((await f.call('here', { watching: false, tab: 'x' })).status, 400);
   assert.equal((await f.call('here', { watching: false, kind: 'constructor' })).status, 400);
   assert.equal((await f.call('join', { room: { a: 1 } })).status, 404);
-  const evil = await fetch(`${f.base}/api/linked-screens/here`, { method: 'POST', headers: { cookie: 'aperture_session=fixture-owner-token-000000000000000000', origin: 'https://evil.test', 'content-type': 'application/json' }, body: JSON.stringify({ tab: tab(1), kind: 'computer', watching: false }) });
+  const evil = await fetch(`${f.base}/api/linked-screens/here`, { method: 'POST', headers: { cookie: 'tesplay_session=fixture-owner-token-000000000000000000', origin: 'https://evil.test', 'content-type': 'application/json' }, body: JSON.stringify({ tab: tab(1), kind: 'computer', watching: false }) });
   assert.equal(evil.status, 403);
   const owner = await f.request('/remote/screen', {});
   const phone = f.session('phone');
@@ -189,7 +189,7 @@ test('over HTTP: input is checked, other origins are refused, a remote cannot ta
 test('events arrive on the stream a screen already has open', async t => {
   const f = await live(t), second = f.session('second');
   const { roomId } = (await f.request('/remote/screen', {})).data;
-  const stream = await fetch(`${f.base}/api/remote/events?roomId=${roomId}`, { headers: { cookie: 'aperture_session=fixture-owner-token-000000000000000000' } });
+  const stream = await fetch(`${f.base}/api/remote/events?roomId=${roomId}`, { headers: { cookie: 'tesplay_session=fixture-owner-token-000000000000000000' } });
   const reader = stream.body.getReader(), decoder = new TextDecoder();
   let text = '';
   const until = async pattern => { while (!pattern.test(text)) text += decoder.decode((await reader.read()).value); };

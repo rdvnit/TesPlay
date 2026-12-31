@@ -50,7 +50,7 @@ async function setup(t, answer = upstream) {
   const session = profileId => {
     const token = `fixture-extra-${++count}-token-000000000000000000`;
     f.store.createSession(f.owner.id, token, { profileId });
-    return (path, body, method) => method === 'HEAD' ? fetch(`${f.base}/api${path}`, { method, headers: { cookie: `aperture_session=${token}` } }) : f.request(path, body, method, token);
+    return (path, body, method) => method === 'HEAD' ? fetch(`${f.base}/api${path}`, { method, headers: { cookie: `tesplay_session=${token}` } }) : f.request(path, body, method, token);
   };
   const browser = () => {
     const cookies = new Map();
@@ -193,7 +193,7 @@ test('a remote cannot load a title the kids profile may not watch', async t => {
   const f = await setup(t), { iptv } = await sources(f), screen = f.session(f.kids), phone = f.session(f.kids);
   const roomId = (await screen('/remote/screen', {})).data.roomId, stop = new AbortController();
   const token = 'fixture-extra-1-token-000000000000000000';
-  const events = await fetch(`${f.base}/api/remote/events?roomId=${roomId}`, { headers: { cookie: `aperture_session=${token}` }, signal: stop.signal });
+  const events = await fetch(`${f.base}/api/remote/events?roomId=${roomId}`, { headers: { cookie: `tesplay_session=${token}` }, signal: stop.signal });
   await events.body.getReader().read(); t.after(() => stop.abort());
   assert.equal((await phone('/remote/connect', { screenId: roomId })).status, 200);
   const load = id => phone('/remote/command', { roomId, command: 'load', item: { id, connectionId: iptv, type: 'live', title: 'City News', source: 'x' } });

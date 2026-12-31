@@ -4,6 +4,10 @@
 
 This update adds skip buttons, linked screens and YouTube's own subtitles, and closes security problems found in a review of 0.3.0. Update when you can. The [user guide](docs/usage.md) shows the new features with screenshots.
 
+### Name
+
+- TesPlay's old name is gone from the database file, the backup folders, the session cookie and the Docker names. An existing database is renamed on the first start and nobody has to sign in again. Docker installations keep their `aperture-data` volume as long as `DATA_VOLUME_NAME=aperture-data` is in `.env`, as it is in earlier copies of `.env.example`. [Check this before you update](docs/deployment.md#upgrading-an-older-docker-installation).
+
 ### New
 
 - **Skip Intro, Skip credits and Next episode:** buttons at the marked parts of a title from Plex, Jellyfin, Emby or Silo. "Show skip buttons" in Settings › Playback turns them off. Based on an idea from FreeStuffCrazy.

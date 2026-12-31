@@ -449,7 +449,7 @@ export default function App() {
         if(command.command === "queue-changed") {void loadLibrary().catch(()=>{});return;}
         if(command.command === "load" && command.item) { setPlayerIdentity(libraryIdentity);setRemoteLoadId(n=>n+1);setPlayerSettings(command.settings || {});setPlayer(command.item);void loadLibrary().catch(()=>{});return;}
         window.dispatchEvent(
-          new CustomEvent("aperture:remote", { detail: command }),
+          new CustomEvent("tesplay:remote", { detail: command }),
         );
       } catch {
       }

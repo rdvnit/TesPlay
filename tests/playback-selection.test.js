@@ -10,12 +10,12 @@ function moduleUrl(path,replacements={}){
 const apiUrl=moduleUrl('../src/api.ts');
 const preferencesUrl=moduleUrl('../src/player-preferences.ts');
 const {defaultPlaybackSettings,preferredSubtitleTrack}=await import(preferencesUrl);
-const screenUrl=moduleUrl('../src/screen-capabilities.ts',{'./api':apiUrl,'@canvas-stream-player/player':import.meta.resolve('@canvas-stream-player/player')});
+const screenUrl=moduleUrl('../src/screen-capabilities.ts',{'./api':apiUrl,'@tesplay/player':import.meta.resolve('@tesplay/player')});
 const screen=await import(screenUrl);
 const mediaServersUrl=moduleUrl('../src/media-servers.ts');
 const selectionUrl=moduleUrl('../src/playback-selection.ts',{'./api':apiUrl,'./media-servers':mediaServersUrl,'./player-preferences':preferencesUrl,'./screen-capabilities':screenUrl,mediabunny:import.meta.resolve('mediabunny')});
 const {playbackPath,resolvePlayback,serverVod,titleSnapshot,serverSeek}=await import(selectionUrl);
-const adapterUrl=moduleUrl('../src/tesplayer-adapter.ts',{'./api':apiUrl,'./media-servers':mediaServersUrl,'./player-preferences':preferencesUrl,'./playback-selection':selectionUrl,'@canvas-stream-player/contracts':import.meta.resolve('@canvas-stream-player/contracts'),'@canvas-stream-player/player':import.meta.resolve('@canvas-stream-player/player')});
+const adapterUrl=moduleUrl('../src/tesplayer-adapter.ts',{'./api':apiUrl,'./media-servers':mediaServersUrl,'./player-preferences':preferencesUrl,'./playback-selection':selectionUrl,'@tesplay/contracts':import.meta.resolve('@tesplay/contracts'),'@tesplay/player':import.meta.resolve('@tesplay/player')});
 const {createTesPlayAdapter,pictureSizes}=await import(adapterUrl);
 const typesUrl=moduleUrl('../src/types.ts');
 const {mergePlexContinuity}=await import(moduleUrl('../src/plex-continuity.ts',{'./types':typesUrl}));
@@ -237,7 +237,7 @@ test('direct files discover actual audio tracks with valid pinned selectors and 
     init?.signal?.throwIfAborted();
     const range=/bytes=(\d+)-(\d*)/.exec(new Headers(init?.headers).get('range')||'');
     const start=range?Number(range[1]):0,end=range?.[2]?Math.min(bytes.length-1,Number(range[2])):bytes.length-1;
-    return new Response(bytes.subarray(start,end+1),{status:range?206:200,headers:{'Content-Type':'audio/mp4','X-Csp-Representation-Id':'mr1_'+ 'a'.repeat(43),'Content-Length':String(end-start+1),...(range?{'Content-Range':`bytes ${start}-${end}/${bytes.length}`}:{})}});
+    return new Response(bytes.subarray(start,end+1),{status:range?206:200,headers:{'Content-Type':'audio/mp4','X-TesPlay-Representation-Id':'mr1_'+ 'a'.repeat(43),'Content-Length':String(end-start+1),...(range?{'Content-Range':`bytes ${start}-${end}/${bytes.length}`}:{})}});
   };
   const lifetime=new AbortController();t.after(()=>lifetime.abort());
   const adapter=await createTesPlayAdapter({type:'audio',url:'/api/media/file',defaults:{audioLanguage:'nl',subtitleLanguage:null,subtitlesEnabled:false,qualityId:'720p'}},{id:'file',type:'audio',source:'fixture'},lifetime.signal);

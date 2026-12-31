@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { CanvasPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
+import { TesPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
 import {Input,Logging} from 'mediabunny';
 const testCanvas=()=>({width:1,height:1,getContext:()=>({save(){},fillRect(){},restore(){}})});
 const playlist = (count, prefix, live = false) => '#EXTM3U\n#EXT-X-TARGETDURATION:2\n' + Array.from({ length: count }, (_, i) => `#EXTINF:2,\n${prefix}-${i}.ts\n`).join('') + (live ? '' : '#EXT-X-ENDLIST\n');
 function fixture(live = false) {
-  const player = new CanvasPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() }, dependencies: { fetch: async () => new Response('segment') } });
+  const player = new TesPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() }, dependencies: { fetch: async () => new Response('segment') } });
   player.session = { isLive: live };
   return player;
 }
@@ -14,7 +14,7 @@ function fixture(live = false) {
 test('opaque HLS playlists are complete bounded documents, with fresh live reads and no file-range warning',async()=>{
   const requests=[],warnings=[];let source;
   const remove=Logging.on('warn',args=>warnings.push(args));
-  const player=new CanvasPlayerEngine({canvas:testCanvas(),capabilities:{},services:{now:()=>performance.now()},dependencies:{
+  const player=new TesPlayerEngine({canvas:testCanvas(),capabilities:{},services:{now:()=>performance.now()},dependencies:{
     fetch:async(url,init)=>{requests.push({url,range:new Headers(init.headers).get('range')});return new Response(playlist(2,'segment',true));},
     createInput:options=>{source=options.source;return new Input(options);},
   }});
@@ -34,7 +34,7 @@ test('opaque HLS playlists are complete bounded documents, with fresh live reads
 });
 
 test('temporary HTTP and transport failures retry within a bound while denied and cancelled requests stop',async()=>{
-  let attempts=0;const player=new CanvasPlayerEngine({canvas:testCanvas(),capabilities:{},services:{now:()=>performance.now()},policy:{segmentRetryBaseMs:50,segmentAttempts:3},dependencies:{fetch:async(_url,init)=>{
+  let attempts=0;const player=new TesPlayerEngine({canvas:testCanvas(),capabilities:{},services:{now:()=>performance.now()},policy:{segmentRetryBaseMs:50,segmentAttempts:3},dependencies:{fetch:async(_url,init)=>{
     assert.equal(new Headers(init.headers).get('range'),'bytes=100-199');attempts++;
     return attempts===1?new Response('Temporary failure',{status:502}):new Response('selected bytes',{status:206,headers:{'Content-Range':'bytes 100-199/1000'}});
   }}});
@@ -72,7 +72,7 @@ test('rolling live resource ownership stays bounded and does not authorize an un
 });
 
 test('a provider can prepare a segment beyond the direct probe deadline', async () => {
-  const player = new CanvasPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() },
+  const player = new TesPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() },
     policy: { directProbeTimeoutMs: 250, startupTimeoutMs: { provider: 1000 } },
     dependencies: { fetch: (_url, { signal }) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => resolve(new Response('media')), 400);
@@ -97,7 +97,7 @@ test('cancelling range workers after headers releases their HTTP streams, includ
     response.write('media');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const player = new CanvasPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() }, dependencies: { fetch } });
+  const player = new TesPlayerEngine({ canvas: { getContext: () => ({}) }, capabilities: {}, services: { now: () => performance.now() }, dependencies: { fetch } });
   try {
     for (let i = 0; i < 8; i++) {
       const worker = new AbortController();
@@ -132,7 +132,7 @@ test('startup uses metadata for long films without fetching the tail, but falls 
 });
 
 test('watchdog recovery has a deadline after replacing the operation and publishes a terminal error',async()=>{
- const player=new CanvasPlayerEngine({canvas:{getContext:()=>({})},capabilities:{},services:{now:()=>performance.now(),reportDiagnostic:async()=>{}},policy:{startupTimeoutMs:{provider:35}}});
+ const player=new TesPlayerEngine({canvas:{getContext:()=>({})},capabilities:{},services:{now:()=>performance.now(),reportDiagnostic:async()=>{}},policy:{startupTimeoutMs:{provider:35}}});
  player.session={route:'secure-proxy',isLive:false};player.state.phase='playing';player.state.positionSeconds=288;
  const events=[];player.subscribe(e=>{if(e.type==='error')events.push(e.error.code);});
  player.seek=async(_position,_resume,invocation)=>{player.replaceOperation(undefined,invocation);return new Promise(()=>{});};

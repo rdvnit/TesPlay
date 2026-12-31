@@ -18,6 +18,7 @@ Local patches (all TesPlay's own; everything else is the v0.2.2 engine):
 - Changing the audio track of a direct file keeps the file and its packets source open when the address and representation are the same. File: engine.ts.
 - A direct file starts its sound, and with it the clock, once half a second of picture and sound is in memory, so it does not stop again right after the first picture. File: engine.ts.
 - Codec checks run together instead of one after the other, and `canDecodeAudioInWorker` is exported so the page can warm the worker. Files: capabilities.ts, index.ts.
+- Names. The packages are `@tesplay/contracts` and `@tesplay/player`, the engine class is `TesPlayerEngine` and the representation header is `X-TesPlay-Representation-Id`.
 - The engine's own test suite is included in packages/player/test.
 
 The engine ports added on 30 Nov 2026 (native audio output, decodable-track fallback and AAC Main relabel, half frame rate, audio waiting for video after a seek, keyframe-aligned seeks, rAF paint pacing, extra stats diagnostics, adaptive quality, parse worker) were removed on 11 Dec 2026: playback went back to this engine because they made quality shift on its own and track lists disagree with the stream.

@@ -1,4 +1,4 @@
-import type { PlayerAspectMode } from '@canvas-stream-player/contracts';
+import type { PlayerAspectMode } from '@tesplay/contracts';
 
 export interface VideoLayout {
   readonly drawWidth: number;

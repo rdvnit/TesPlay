@@ -1,4 +1,4 @@
-import type { PlayerSubtitleCue } from '@canvas-stream-player/contracts';
+import type { PlayerSubtitleCue } from '@tesplay/contracts';
 
 import { EngineFault } from './errors.js';
 import { validateHlsPlaylist, type HlsSegmentMetadata } from './hls.js';

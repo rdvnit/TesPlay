@@ -13,7 +13,7 @@ async function fixture(t) {
   const dataDir=await mkdtemp(join(tmpdir(),'tesplay-renewal-'));
   const instance=await createApp({dataDir,setupToken:'renewal-test-setup',registerProviders:false,quiet:true});
   const server=instance.app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
-  const db=new DatabaseSync(join(dataDir,'aperture.sqlite'));
+  const db=new DatabaseSync(join(dataDir,'tesplay.sqlite'));
   t.after(async()=>{db.close();instance.close();server.closeAllConnections();await new Promise(r=>server.close(r));await rm(dataDir,{recursive:true,force:true});});
   const client=()=>{let cookie='';return async(path,body)=>{
     const response=await fetch(`http://127.0.0.1:${server.address().port}${path}`,{method:body===undefined?'GET':'POST',headers:{cookie,...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});

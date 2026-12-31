@@ -24,7 +24,7 @@ export async function appFixture(t, upstream, options = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const request = async (path, body, method = body ? 'POST' : 'GET', token = ownerToken) => {
     const response = await fetch(base + '/api' + path, { method, redirect: 'manual',
-      headers: { cookie: `aperture_session=${token}`, origin: base, ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { cookie: `tesplay_session=${token}`, origin: base, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}) });
     const raw = await response.text();
     return { status: response.status, raw, data: response.headers.get('content-type')?.includes('json') ? JSON.parse(raw) : raw };

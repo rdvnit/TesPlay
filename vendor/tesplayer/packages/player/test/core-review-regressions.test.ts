@@ -4,10 +4,10 @@ import type {
   PlayerEngineServices,
   PlayerEvent,
   PlayerLoadRequest,
-} from '@canvas-stream-player/contracts';
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
+} from '@tesplay/contracts';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CanvasPlayerEngine } from '../src/engine.js';
+import { TesPlayerEngine } from '../src/engine.js';
 import type {
   EnginePipeline,
   PlayerEngineDependencies,
@@ -124,8 +124,8 @@ function engine(
   dependencies: PlayerEngineDependencies,
   serviceOverrides: Partial<PlayerEngineServices> = {},
   timeoutMs = 20,
-): CanvasPlayerEngine {
-  return new CanvasPlayerEngine({
+): TesPlayerEngine {
+  return new TesPlayerEngine({
     canvas: canvas(),
     capabilities,
     policy: {

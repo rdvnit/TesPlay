@@ -219,7 +219,7 @@ test("phone files transfer in ordered chunks and only their paired screen can re
   assert.equal(ranged.headers.get("content-range"), "bytes 2-5/10");
   assert.equal(ranged.headers.get("content-type"), "video/mp4");
   assert.equal(await ranged.text(), "3456");
-  assert.match(ranged.headers.get("x-csp-representation-id"), /^mr1_/);
+  assert.match(ranged.headers.get("x-tesplay-representation-id"), /^mr1_/);
   const head = await f.screen.fetch(playback.data.url, { method: "HEAD" });
   assert.equal(head.status, 200);
   assert.equal(head.headers.get("content-length"), "10");

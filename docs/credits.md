@@ -19,9 +19,9 @@ The interface self-hosts Inter (weights 400, 500, 600, 700 and 800) and Anton (w
 
 ## TesPlayer engine
 
-The user-owned canvas-stream-player source is pinned and retained in `vendor/tesplayer`. Player dependency notices and licenses are shipped in [public/licenses](../public/licenses), including Mediabunny (MPL-2.0), the MPEG audio decoder wrapper (MIT), embedded mpg123 (LGPL-2.1), the Dolby Digital decoder `@mediabunny/ac3` (MPL-2.0) with embedded FFmpeg codecs (LGPL-2.1 or later), web-worker (Apache-2.0) and puff (zlib). MPEG audio decoder code is emitted as an independent browser module. See [integration notes](tesplayer.md).
+The user-owned TesPlayer source is pinned and retained in `vendor/tesplayer`. Player dependency notices and licenses are shipped in [public/licenses](../public/licenses), including Mediabunny (MPL-2.0), the MPEG audio decoder wrapper (MIT), embedded mpg123 (LGPL-2.1), the Dolby Digital decoder `@mediabunny/ac3` (MPL-2.0) with embedded FFmpeg codecs (LGPL-2.1 or later), web-worker (Apache-2.0) and puff (zlib). MPEG audio decoder code is emitted as an independent browser module. See [integration notes](tesplayer.md).
 
-TesPlayer's controls use SVG artwork adapted from Mux's [Sutro theme](https://player.style/themes/sutro), distributed under the [MIT license](../vendor/sutro/LICENSE). The canvas playback engine remains canvas-stream-player.
+TesPlayer's controls use SVG artwork adapted from Mux's [Sutro theme](https://player.style/themes/sutro), distributed under the [MIT license](../vendor/sutro/LICENSE). The playback engine is TesPlayer.
 
 ## Channel logos
 

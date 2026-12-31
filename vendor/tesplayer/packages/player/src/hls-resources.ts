@@ -1,4 +1,4 @@
-import type { PlayerPolicy } from '@canvas-stream-player/contracts';
+import type { PlayerPolicy } from '@tesplay/contracts';
 
 import { EngineFault } from './errors.js';
 import {

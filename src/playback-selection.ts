@@ -1,5 +1,5 @@
 import { ALL_FORMATS, Input, UrlSource } from 'mediabunny';
-import type { MediaTrack, PlayerSnapshot } from '@canvas-stream-player/contracts';
+import type { MediaTrack, PlayerSnapshot } from '@tesplay/contracts';
 import { AccessSessionExpiredError, api, tesPlayFetch, youtubeId } from './api';
 import type { MediaItem, Playback, PlaybackSettings, PlaybackOptions, PlayerPreferences } from './types';
 import { serverQuality } from './media-servers';
@@ -76,11 +76,11 @@ async function requestPlayback(item: MediaItem, settings: PlaybackSettings, sign
 }
 const base64Url = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function representation(response:Response, proxied:boolean):Promise<string|null> {
-  if(proxied) {const value=response.headers.get('x-csp-representation-id');return value && /^mr1_[A-Za-z0-9_-]{43}$/.test(value)?value:null;}
+  if(proxied) {const value=response.headers.get('x-tesplay-representation-id');return value && /^mr1_[A-Za-z0-9_-]{43}$/.test(value)?value:null;}
   const etag=response.headers.get('etag'),range=/^bytes \d+-\d+\/(\d+)$/.exec(response.headers.get('content-range')||'');
   const total=range?.[1] || response.headers.get('content-length');
   if(!etag || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag) || !total || !/^\d+$/.test(total) || !response.url)return null;
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(`canvas-stream-player-media-representation-v1\0${response.url}\0${etag}\0${Number(total)}`));
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(`tesplay-media-representation-v1\0${response.url}\0${etag}\0${Number(total)}`));
   return `mr1_${base64Url(new Uint8Array(digest))}`;
 }
 export const mediaAddress = (input: string | URL | Request) => new URL(input instanceof Request ? input.url : String(input), location.href).href;

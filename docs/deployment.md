@@ -45,16 +45,26 @@ Converting HDR colours for normal screens needs an FFmpeg built with the `zscale
 
 No credentials are present in `.env.example`. Enter provider credentials through the protected app, not in frontend source files.
 
-## Upgrading from the `aperture` Compose project
+## Upgrading an older Docker installation
 
-TesPlay 0.2.2 uses the `tesplay` Compose project name. Back up the database and encryption key, then run these commands from the updated TesPlay directory with your existing environment settings:
+TesPlay used to be called Aperture. Older installations keep their data in a Docker volume named `aperture-data`; new ones use `tesplay`. Docker can't rename a volume. If your `.env` says `DATA_VOLUME_NAME=aperture-data`, as earlier copies of `.env.example` did, nothing changes and you can update as usual. If that line is missing, add it, or copy your data as shown below. Otherwise TesPlay starts with an empty volume and asks you to create an owner. Your data is still in the old volume.
+
+To move your data to the new name, back up first and stop the old containers. Add your usual `--env-file`, and use the project name that `docker compose ls` shows:
 
 ```sh
 docker compose -p aperture --profile youtube --profile tunnel down
-docker compose up -d --build app
 ```
 
-Use the same `--env-file` on both commands if your installation uses a custom environment file. If `COMPOSE_PROJECT_NAME` is set, update it to `tesplay` before starting the new containers. Include `--profile youtube` or `--profile tunnel` on `docker compose up` for each optional service you use and omit the `app` service argument to start them alongside it. Keep the same `DATA_VOLUME_NAME` if you configured one. Compose reuses the existing named volume, which defaults to `aperture-data`.
+Then copy the volume:
+
+```sh
+docker volume create tesplay
+docker run --rm -v aperture-data:/from:ro -v tesplay:/to node:22-bookworm-slim cp -a /from/. /to/
+```
+
+Set `DATA_VOLUME_NAME=tesplay` in your `.env`. If `COMPOSE_PROJECT_NAME` is set, change it to `tesplay`. Start TesPlay with `docker compose up -d --build`, adding `--profile youtube` or `--profile tunnel` for each optional service you use. Delete the old volume only after you have checked that your accounts and sources are there.
+
+On its first start TesPlay renames the database file from `aperture.sqlite` to `tesplay.sqlite`. Everyone stays signed in. An older TesPlay version can't find the renamed file, so to go back, use the old volume or your backup.
 
 ## Upgrading to 0.3.0
 
@@ -182,8 +192,8 @@ Copy the completed backup off the host to storage you control. If you supplied `
 To restore:
 
 1. Stop the app and connector before replacing data. Preserve the previous data directory/volume so you can roll back.
-2. Restore the snapshot's `aperture.sqlite` into an **empty** data directory, together with `encryption.key`. If `backup.json` says `environment`, restore `encryption-key.hex` as the exact `ENCRYPTION_KEY` value in the private environment instead.
-3. Do not combine the restored database with old `aperture.sqlite-wal` or `aperture.sqlite-shm` files. The snapshot is self-contained.
+2. Restore the snapshot's `tesplay.sqlite` (`aperture.sqlite` in older backups) into an **empty** data directory, together with `encryption.key`. If `backup.json` says `environment`, restore `encryption-key.hex` as the exact `ENCRYPTION_KEY` value in the private environment instead.
+3. Do not combine the restored database with old `-wal` or `-shm` files. The snapshot is self-contained.
 4. Make restored directories/files readable and writable by the service user only. The Docker image uses the `node` account (UID 1000); ensure restored volume ownership is correct before starting it.
 5. Carry over the required `.env` settings, use the new host's media mount paths, and point the existing connector at that host.
 6. Start the app and verify login, saved connections and playback. A restored active session may still be valid; normal expiry continues.

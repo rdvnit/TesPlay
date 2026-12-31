@@ -23,7 +23,7 @@ const item = {
 };
 
 async function fixture(t, options = {}) {
-  const dataDir = await mkdtemp(join(tmpdir(), "aperture-core-"));
+  const dataDir = await mkdtemp(join(tmpdir(), "tesplay-core-"));
   const instance = await createApp({
     dataDir,
     setupToken: "private-one-time-test-token",
@@ -204,7 +204,7 @@ test("setup is token protected, single owner only, and sessions are opaque and r
   assert.equal(
     (
       await f.request("/api/connections", {
-        headers: { cookie: `aperture_session=${sessionToken}` },
+        headers: { cookie: `tesplay_session=${sessionToken}` },
       })
     ).status,
     401,
@@ -504,7 +504,7 @@ test("phone pairing is account authenticated, single use, and validates remote c
 
 test("saved account, session, credentials and profile progress survive a server restart", async (t) => {
   const { createStore } = await import("../server/store.js");
-  const dataDir = await mkdtemp(join(tmpdir(), "aperture-restart-"));
+  const dataDir = await mkdtemp(join(tmpdir(), "tesplay-restart-"));
   let store = createStore({ dataDir });
   t.after(async () => {
     store.close();
@@ -679,16 +679,16 @@ test("blank setup token configuration generates a secret and never permits token
 });
 
 test("production serves SPA entry and assets beneath hidden ancestors with canvas-compatible CSP and referrer policy", async (t) => {
-  const hiddenDir = await mkdtemp(join(tmpdir(), ".aperture-static-"));
+  const hiddenDir = await mkdtemp(join(tmpdir(), ".tesplay-static-"));
   const distDir = join(hiddenDir, "dist");
   await mkdir(join(distDir, "assets"), { recursive: true });
   await writeFile(
     join(distDir, "index.html"),
-    "<!doctype html><main>Aperture static smoke</main>",
+    "<!doctype html><main>TesPlay static smoke</main>",
   );
   await writeFile(
     join(distDir, "assets", "entry.js"),
-    "window.aperture = true;",
+    "window.tesplay = true;",
   );
   t.after(() => rm(hiddenDir, { recursive: true, force: true }));
   const f = await fixture(t, { production: true, distDir });
@@ -705,11 +705,11 @@ test("production serves SPA entry and assets beneath hidden ancestors with canva
       /script-src 'self' blob: 'wasm-unsafe-eval' https:\/\/static\.cloudflareinsights\.com 'nonce-[^']+';/,
     );
     assert.match(response.headers.get('content-security-policy'), /frame-src 'none'/);
-    assert.match(await response.text(), /Aperture static smoke/);
+    assert.match(await response.text(), /TesPlay static smoke/);
   }
   const asset = await fetch(f.base + "/assets/entry.js");
   assert.equal(asset.status, 200);
-  assert.equal(await asset.text(), "window.aperture = true;");
+  assert.equal(await asset.text(), "window.tesplay = true;");
 });
 
 test('Cinema telemetry belongs to the paired screen and only exposes display fields', async t => {

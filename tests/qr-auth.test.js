@@ -189,10 +189,10 @@ test("QR approval requires phone authentication, explicit approval and the origi
   assert.equal(signedIn.data.status, "approved");
   assert.equal(signedIn.data.auth.user.id, setup.data.user.id);
   assert.equal(signedIn.data.auth.profiles.length, 1);
-  assert.ok(screen.cookies.get("aperture_session"));
+  assert.ok(screen.cookies.get("tesplay_session"));
   assert.notEqual(
-    screen.cookies.get("aperture_session"),
-    phone.cookies.get("aperture_session"),
+    screen.cookies.get("tesplay_session"),
+    phone.cookies.get("tesplay_session"),
   );
   assert.equal(screen.cookies.has(QR_COOKIE), false);
   assert.equal((await screen.request("/api/auth/qr/poll", { id })).status, 410);

@@ -1,5 +1,5 @@
-import { PlaybackSessionSchema, type PlaybackSession, type PlayerEngineServices, type QualityRendition, type MediaTrack, type SubtitleTrack } from '@canvas-stream-player/contracts';
-import { MAX_HLS_PLAYLIST_BYTES, readBoundedText } from '@canvas-stream-player/player';
+import { PlaybackSessionSchema, type PlaybackSession, type PlayerEngineServices, type QualityRendition, type MediaTrack, type SubtitleTrack } from '@tesplay/contracts';
+import { MAX_HLS_PLAYLIST_BYTES, readBoundedText } from '@tesplay/player';
 import type { MediaItem, Playback } from './types';
 import { discoverAudioTracks, KeptMedia, mediaAddress, playbackPath } from './playback-selection';
 import type { EmbeddedSubtitles } from './matroska-subtitles';

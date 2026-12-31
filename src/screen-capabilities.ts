@@ -1,4 +1,4 @@
-import { canDecodeAudioInWorker, probeMediaCapabilities, probeTrackDecoderConfig } from '@canvas-stream-player/player';
+import { canDecodeAudioInWorker, probeMediaCapabilities, probeTrackDecoderConfig } from '@tesplay/player';
 import { api } from './api';
 
 export type ScreenCapabilities = { webglRenderer?: string; codecs: Record<string, boolean> };

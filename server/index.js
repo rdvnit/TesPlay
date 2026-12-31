@@ -29,6 +29,7 @@ import { registerPhoneSetupRoutes } from "./phone-setup.js";
 import { registerScreenCheckRoutes } from "./screen-check.js";
 import {
   SESSION_COOKIE,
+  OLD_SESSION_COOKIE,
   cookieOptions,
   csrfProtection,
   httpError,
@@ -130,6 +131,15 @@ export async function createApp(options = {}) {
   });
   app.use(["/api/catalog", "/api/library", "/api/connections", "/api/plex", "/api/channels", "/api/youtube", "/api/episodes", "/api/epg", "/api/discover"], compressJson);
   app.use("/api", (req, res, next) => {
+    const old = req.cookies[OLD_SESSION_COOKIE];
+    if (old) {
+      const { maxAge, ...clearOptions } = cookieOptions(req, publicUrl);
+      res.clearCookie(OLD_SESSION_COOKIE, clearOptions);
+      if (!req.cookies[SESSION_COOKIE] && store.getSession(old)) {
+        req.cookies[SESSION_COOKIE] = old;
+        res.cookie(SESSION_COOKIE, old, { ...clearOptions, maxAge });
+      }
+    }
     const authenticated = store.getSession(req.cookies[SESSION_COOKIE]);
     req.user = authenticated?.user ?? null;
     req.session = authenticated?.session ?? null;
@@ -404,7 +414,7 @@ if (
       );
       if (instance.store.setupRequired())
         console.log(
-          `First-time setup token: ${instance.setupToken}\nKeep this token private. It is only valid until the owner account is created.`,
+          `First-time setup token: ${instance.setupToken}\nKeep this token private. It is only valid until the owner account is created.\nDid you update an existing Docker installation? Your data is still in the aperture-data volume. Set DATA_VOLUME_NAME=aperture-data in .env and start TesPlay again.`,
         );
     },
   );

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CanvasPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
+import { TesPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
 
 const canvas = () => ({ width: 1, height: 1, getContext: () => ({ save() {}, fillRect() {}, restore() {} }) });
-const engine = (options = {}) => new CanvasPlayerEngine({ canvas: canvas(), capabilities: {}, services: { now: () => performance.now() }, ...options });
+const engine = (options = {}) => new TesPlayerEngine({ canvas: canvas(), capabilities: {}, services: { now: () => performance.now() }, ...options });
 const source = readFileSync(new URL('../vendor/tesplayer/packages/player/dist/engine.js', import.meta.url), 'utf8');
 
 test('a live session ends at stream end only with endLiveAtStreamEnd (server-repackaged VOD)', () => {

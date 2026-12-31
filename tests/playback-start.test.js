@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CanvasPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
+import { TesPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
 
 function fixture({audio = true, running = false} = {}) {
   let now = 0;
@@ -9,7 +9,7 @@ function fixture({audio = true, running = false} = {}) {
     async resume() { this.state = 'running'; },
     createGain() { return {connect() {}, disconnect() {}, gain: {setValueAtTime() {}}}; },
   };
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: {width: 1, height: 1, getContext: () => ({save() {}, fillRect() {}, restore() {}})},
     capabilities: {}, services: {now: () => now}, audioContext: context,
   });

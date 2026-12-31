@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createTesPlayerEngine } from '@canvas-stream-player/player';
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
+import { createTesPlayerEngine } from '@tesplay/player';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
 
 const file = readFileSync(new URL('./fixtures/two-audio.m4a', import.meta.url));
 const representationId = 'mr1_' + 'a'.repeat(43);
@@ -14,7 +14,7 @@ const engine = (fetch, services = {}) => createTesPlayerEngine({ canvas, capabil
 
 test('a jump outside the buffer stops the old range downloads and leaves whole-file streams alone', async () => {
   let status = 206;
-  const player = engine(async (_url, init) => new Response(new ReadableStream({ start(controller) { init.signal.addEventListener('abort', () => controller.error(init.signal.reason)); } }), { status, headers: { 'x-csp-representation-id': representationId } }));
+  const player = engine(async (_url, init) => new Response(new ReadableStream({ start(controller) { init.signal.addEventListener('abort', () => controller.error(init.signal.reason)); } }), { status, headers: { 'x-tesplay-representation-id': representationId } }));
   const { source } = player.operation;
   source.buffers = { controller: new AbortController(), video: null, audio: null };
   const ask = () => player.policyFetch(endpoint, endpoint.accessUrl, { signal: new AbortController().signal }, session, source);
@@ -40,7 +40,7 @@ test('choosing another audio track of the same file keeps the file open; another
   const player = engine(async (_url, init) => {
     const from = Number(/bytes=(\d+)-/.exec(new Headers(init.headers).get('range'))[1]);
     if (!from) opened++;
-    return new Response(file.subarray(from), { status: 206, headers: { 'Content-Range': `bytes ${from}-${file.length - 1}/${file.length}`, 'x-csp-representation-id': representationId } });
+    return new Response(file.subarray(from), { status: 206, headers: { 'Content-Range': `bytes ${from}-${file.length - 1}/${file.length}`, 'x-tesplay-representation-id': representationId } });
   }, { requestSelection: async (_id, selection) => ({ ...session, generationId: selection.audioTrackId, selectedAudioTrackId: selection.audioTrackId, endpoints: [{ ...endpoint, accessUrl: address }] }) });
   await player.load({ session, resumePositionSeconds: null, autoplay: false, startAtLiveEdge: false, preferredQualityId: null, preferredAudioTrackId: 't1', preferredSubtitleTrackId: null, signedAvOffsetMs: 0 });
   assert.equal(opened, 1);

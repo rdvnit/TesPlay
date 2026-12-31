@@ -1,4 +1,4 @@
-import type { ClientCapabilities } from '@canvas-stream-player/contracts';
+import type { ClientCapabilities } from '@tesplay/contracts';
 
 type ClientCodecCapability = ClientCapabilities['codecs'][number];
 

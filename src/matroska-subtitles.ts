@@ -1,4 +1,4 @@
-import type { PlayerSubtitleCue } from '@canvas-stream-player/contracts';
+import type { PlayerSubtitleCue } from '@tesplay/contracts';
 
 export type EmbeddedSubtitleTrack = {
   id: string;

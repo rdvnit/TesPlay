@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
-import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { hashPassword, validatePassword } from "../server/security.js";
+import { databaseFile } from "../server/database-file.js";
 
 const [account, option] = process.argv.slice(2);
 if (!account || (option && option !== "--stdin")) {
   console.error("Usage: node scripts/reset-password.mjs <username or email> [--stdin]");
   process.exit(2);
 }
-const dbPath = resolve(process.env.DATA_DIR || "./data", "aperture.sqlite");
+const dbPath = databaseFile(process.env.DATA_DIR || "./data");
 if (!existsSync(dbPath)) {
   console.error(`No TesPlay database at ${dbPath}. Set DATA_DIR to TesPlay's data folder.`);
   process.exit(1);

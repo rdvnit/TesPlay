@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { createMediaService, parseRange } from '../server/media.js';
-import { CanvasPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
+import { TesPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
 
 async function fixture(t) {
   let redirects = 0;
@@ -44,7 +44,7 @@ async function fixture(t) {
     url: 'http://8.8.4.10/episode.mp4', headers: { Authorization: 'Bearer provider-secret' }, kind: 'video',
   });
   const path = ticket(), url = `http://127.0.0.1:${server.address().port}${path}`;
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: { getContext: () => ({ save() {}, fillRect() {}, restore() {} }) }, capabilities: {},
     services: { now: () => performance.now() }, dependencies: { fetch },
   });
@@ -52,7 +52,7 @@ async function fixture(t) {
     const response = await fetch(url, { headers: { Range: 'bytes=0-3' } });
     assert.equal(response.status, 206);
     await response.arrayBuffer();
-    const id = response.headers.get('x-csp-representation-id');
+    const id = response.headers.get('x-tesplay-representation-id');
     assert.match(id, /^mr1_[A-Za-z0-9_-]{43}$/);
     return { accessUrl: url, route: 'secure-proxy', representationId: id };
   };
@@ -83,7 +83,7 @@ test('file playback and seeking survive rotating provider redirects without cont
   assert.equal((await fetch(f.url, { headers: { 'x-viewer': 'another-user' } })).status, 404);
   const separate = await fetch(f.base + f.ticket(), { headers: { Range: 'bytes=0-3' } });
   await separate.arrayBuffer();
-  assert.notEqual(separate.headers.get('x-csp-representation-id'), endpoint.representationId,
+  assert.notEqual(separate.headers.get('x-tesplay-representation-id'), endpoint.representationId,
     'representation IDs must remain bound to their owned media ticket');
 });
 

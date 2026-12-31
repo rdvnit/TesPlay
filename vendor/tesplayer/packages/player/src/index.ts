@@ -1,6 +1,5 @@
 export {
-  CanvasPlayerEngine,
-  CanvasPlayerEngine as TesPlayerEngine,
+  TesPlayerEngine,
   createPlayerEngine,
   createPlayerEngine as createTesPlayerEngine,
 } from './engine.js';

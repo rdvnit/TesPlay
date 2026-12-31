@@ -12,10 +12,10 @@ import { languageFlag, languageKey, languageLabel } from './language-flags';
 import useScreenPreferences from './useScreenPreferences';
 import useSponsorSegments from './sponsor-segments';
 import './player.css';
-import { createTesPlayerEngine, loadSubtitleResource, parseSubtitles, activeCuesAt } from '@canvas-stream-player/player';
+import { createTesPlayerEngine, loadSubtitleResource, parseSubtitles, activeCuesAt } from '@tesplay/player';
 import { subtitleFileLanguage, subtitleText } from '../shared/subtitle-text.js';
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
-import type { PlayerEngine, PlayerSnapshot, PlayerCommand, PlayerSubtitleCue } from '@canvas-stream-player/contracts';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
+import type { PlayerEngine, PlayerSnapshot, PlayerCommand, PlayerSubtitleCue } from '@tesplay/contracts';
 import type { MediaItem, Playback, PlayerPreferences } from './types';
 import { defaultPlayerPreferences, preferredSubtitleTrack } from './player-preferences';
 import { createTesPlayAdapter, TesPlaySourceError } from './tesplayer-adapter';
@@ -150,7 +150,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     else setImmersive(true);
     reveal();
   };
-  useEffect(()=>{const remote=(e:Event)=>{if((e as CustomEvent).detail.command==='fullscreen')toggleFullscreen();};window.addEventListener('aperture:remote',remote);return()=>window.removeEventListener('aperture:remote',remote);},[immersive,remoteOnly]);
+  useEffect(()=>{const remote=(e:Event)=>{if((e as CustomEvent).detail.command==='fullscreen')toggleFullscreen();};window.addEventListener('tesplay:remote',remote);return()=>window.removeEventListener('tesplay:remote',remote);},[immersive,remoteOnly]);
   const remoteReporter = useRef(onRemoteState); remoteReporter.current = onRemoteState;
   useEffect(()=>{const state=remotePlayback(snapshot, remoteOnly || fullscreen || immersive, localCaptions || embeddedTrack !== null, localCues.length > 0 || !!embedded, remoteOnly, subtitleDelay);remoteReporter.current?.(failed?{...state,phase:"error"}:state);},[snapshot,fullscreen,immersive,remoteOnly,localCaptions,localCues.length,failed,embedded,embeddedTrack,subtitleDelay]);
   useEffect(()=>{
@@ -166,8 +166,8 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
         void engine.current?.dispatch({type:'select-subtitle-track',trackId}).catch(error);
       } else if (localCues.length) setLocalCaptions(value=>!value);
     };
-    window.addEventListener('aperture:remote',remote);
-    return ()=>window.removeEventListener('aperture:remote',remote);
+    window.addEventListener('tesplay:remote',remote);
+    return ()=>window.removeEventListener('tesplay:remote',remote);
   },[localCues.length]);
   const playing = useRef(onPlaying); playing.current = onPlaying;
   const progress = useRef(onProgress), ended = useRef(onEnded), reportError = useRef(onError);
@@ -353,13 +353,13 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
     };
     window.addEventListener('pagehide', beforeLeaving);
     document.addEventListener('visibilitychange', hidden);
-    window.addEventListener('aperture:remote', remote);
+    window.addEventListener('tesplay:remote', remote);
     return () => {
       save(false,true); controller.abort(); unsubscribe(); stopCues(); embeddedSubtitles?.dispose(); clearTimeout(holdTimer.current); seekRun.current=null;
       window.clearInterval(interval);
       window.removeEventListener('pagehide', beforeLeaving);
       document.removeEventListener('visibilitychange', hidden);
-      window.removeEventListener('aperture:remote', remote);
+      window.removeEventListener('tesplay:remote', remote);
       if (engine.current === active) engine.current = null;
       setupQueue.current = task.catch(() => {}).then(async () => { await active?.destroy(); }).catch(() => {});
     };
@@ -398,7 +398,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
       }
     } catch (reason) { error(reason); }
   };
-  const carCommand = (command: 'play' | 'pause') => window.dispatchEvent(new CustomEvent('aperture:remote', { detail: { command } }));
+  const carCommand = (command: 'play' | 'pause') => window.dispatchEvent(new CustomEvent('tesplay:remote', { detail: { command } }));
   const carPause = () => { if (nativeOn.current) nativeVideo.current?.pause(); else carCommand('pause'); };
   const carPlay = async () => {
     if (nativeOn.current) { await nativeVideo.current?.play().catch(() => {}); return; }
@@ -430,7 +430,7 @@ export default function TesPlayer({ playback, item, resume, plexCompatibility, c
       return;
     }
     const player = engine.current, state = player?.getSnapshot();
-    const go = () => window.dispatchEvent(new CustomEvent('aperture:remote', { detail: { command, value, linked: true } }));
+    const go = () => window.dispatchEvent(new CustomEvent('tesplay:remote', { detail: { command, value, linked: true } }));
     if (command === 'play' && player && state?.audioTracks.length && !state.audioUnlocked && getAudioContext()?.state === 'running') void player.unlockAudio().then(go, () => {});
     else go();
   };

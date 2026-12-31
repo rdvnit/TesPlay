@@ -18,7 +18,7 @@ function moduleUrl(path, replacements = {}) {
 const apiUrl = moduleUrl('../src/api.ts');
 const preferencesUrl = moduleUrl('../src/player-preferences.ts');
 const screenUrl = moduleUrl('../src/screen-capabilities.ts', {
-  './api': apiUrl, '@canvas-stream-player/player': import.meta.resolve('@canvas-stream-player/player'),
+  './api': apiUrl, '@tesplay/player': import.meta.resolve('@tesplay/player'),
 });
 const mediaServersUrl = moduleUrl('../src/media-servers.ts');
 const selectionUrl = moduleUrl('../src/playback-selection.ts', {
@@ -27,8 +27,8 @@ const selectionUrl = moduleUrl('../src/playback-selection.ts', {
 const { discoverAudioTracks, KeptMedia } = await import(selectionUrl);
 const { createTesPlayAdapter } = await import(moduleUrl('../src/tesplayer-adapter.ts', {
   './api': apiUrl, './media-servers': mediaServersUrl, './player-preferences': preferencesUrl, './playback-selection': selectionUrl,
-  '@canvas-stream-player/contracts': import.meta.resolve('@canvas-stream-player/contracts'),
-  '@canvas-stream-player/player': import.meta.resolve('@canvas-stream-player/player'),
+  '@tesplay/contracts': import.meta.resolve('@tesplay/contracts'),
+  '@tesplay/player': import.meta.resolve('@tesplay/player'),
 }));
 const bytes = readFileSync(new URL('./fixtures/two-audio.m4a', import.meta.url));
 const identity = 'mr1_' + 'a'.repeat(43);
@@ -55,7 +55,7 @@ function rangeResponse(init, { representation = identity, limit = Infinity, data
   return new Response(body || data.subarray(start, end + 1), { status: 206, headers: {
     'Content-Type': 'audio/mp4', 'Content-Length': String(end - start + 1),
     'Content-Range': `bytes ${start}-${end}/${data.length}`,
-    ...(representation ? { 'X-Csp-Representation-Id': representation } : {}),
+    ...(representation ? { 'X-TesPlay-Representation-Id': representation } : {}),
   } });
 }
 
@@ -225,7 +225,7 @@ test('the engine continues the download discovery started, from any byte it alre
   const before = requests.length, response = kept.take(url, { headers: { Range: 'bytes=10-' } });
   assert.equal(response.status, 206);
   assert.equal(response.headers.get('content-range'), `bytes 10-${bytes.length - 1}/${bytes.length}`);
-  assert.equal(response.headers.get('x-csp-representation-id'), identity);
+  assert.equal(response.headers.get('x-tesplay-representation-id'), identity);
   assert.deepEqual(await readAll(response), bytes.subarray(10));
   assert.equal(requests.length, before);
   assert.equal(kept.take(url, { headers: { Range: 'bytes=10-' } }), null, 'a kept download serves one request');

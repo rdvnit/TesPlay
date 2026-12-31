@@ -17,7 +17,7 @@ async function fixture(t){
   const server=instance.app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const request=async(path,body,method=body?'POST':'GET',token='fixture-stremio-owner-token-0000000000')=>{
-    const response=await fetch(base+'/api'+path,{method,redirect:'manual',headers:{cookie:`aperture_session=${token}`,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    const response=await fetch(base+'/api'+path,{method,redirect:'manual',headers:{cookie:`tesplay_session=${token}`,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
     const raw=await response.text();return {status:response.status,data:response.headers.get('content-type')?.includes('json')?JSON.parse(raw):raw,headers:response.headers};
   };
   const connect=async()=>{provider.state.approved=true;const link=await request('/stremio/link',{});const result=await request('/stremio/link/check',{id:link.data.id});assert.equal(result.status,200);return result.data.connection;};
@@ -53,7 +53,7 @@ test('account linking polls automatically, is session-bound, saves encrypted add
   const settings=await f.request(`/stremio/${c.id}/settings`);assert.equal(settings.data.addons.length,2);assert.equal(settings.data.linked,true);
   const all=JSON.stringify([approved.data,settings.data,(await f.request('/connections')).data,(await f.request(`/connections/${c.id}/config`)).data]);
   for(const secret of ['private-stremio-auth-key','debrid-private-key',configuredUrl])assert.ok(!all.includes(secret));
-  const raw=await readFile(join(f.dataDir,'aperture.sqlite'));assert.ok(!raw.includes(Buffer.from('debrid-private-key')));assert.ok(!raw.includes(Buffer.from('private-stremio-auth-key')));
+  const raw=await readFile(join(f.dataDir,'tesplay.sqlite'));assert.ok(!raw.includes(Buffer.from('debrid-private-key')));assert.ok(!raw.includes(Buffer.from('private-stremio-auth-key')));
   assert.ok(f.state.calls.some(call=>call.url.endsWith('addonCollectionGet')&&JSON.parse(call.options.body).authKey==='private-stremio-auth-key'));
   assert.ok(!f.state.requests.some(url=>/addonCollectionSet|datastorePut/.test(url)));
   assert.equal((await f.request(`/connections/${c.id}`,{config:{authKey:'forged',addons:[]}},'PUT')).status,400);
@@ -219,7 +219,7 @@ test('the phone forwards an opaque selected source to its paired screen without 
   const redeemed=await f.request('/auth/remote/redeem',{code:pair.code,token:pair.token},'POST','anonymous');
   assert.equal(redeemed.status,200);
   const token=redeemed.headers.get('set-cookie').split(';')[0].split('=')[1];
-  const events=await fetch(`${f.base}/api/remote/events?roomId=${pair.roomId}`,{headers:{cookie:'aperture_session=fixture-stremio-owner-token-0000000000'},signal:AbortSignal.timeout(3000)});
+  const events=await fetch(`${f.base}/api/remote/events?roomId=${pair.roomId}`,{headers:{cookie:'tesplay_session=fixture-stremio-owner-token-0000000000'},signal:AbortSignal.timeout(3000)});
   assert.equal(events.status,200);const reader=events.body.getReader();await reader.read();
   const item={id,title:'Flower',type:'movie',source:'Stremio',connectionId:c.id,providerType:'stremio'};
   assert.equal((await f.request('/remote/command',{roomId:pair.roomId,command:'load',item,settings:{sourceId}},'POST',token)).status,200);

@@ -1,6 +1,6 @@
 import { afterEach, it, vi } from 'vitest';
 import assert from 'node:assert/strict';
-import { CanvasPlayerEngine } from '../dist/engine.js';
+import { TesPlayerEngine } from '../dist/engine.js';
 
 afterEach(() => vi.useRealTimers());
 
@@ -18,7 +18,7 @@ function fixture() {
       stop() {},
     }),
   };
-  const player = new CanvasPlayerEngine({
+  const player = new TesPlayerEngine({
     canvas: {
       width: 1,
       height: 1,

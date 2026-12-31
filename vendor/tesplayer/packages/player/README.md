@@ -4,7 +4,7 @@ TesPlayer is a reusable, headless TypeScript/ESM browser playback engine: Mediab
 
 The engine and reference application are integrated on main, using contract freeze `2026-09-29.1`. Implementation and recorded fixture evidence are not universal browser, provider or physical-Tesla certification. See [the integration checkpoint](../../docs/INTEGRATION_CHECKPOINT.md) and [detailed feature checklist](../../docs/FEATURE_MATRIX.md).
 
-The product name is **TesPlayer**. The package ID remains `@canvas-stream-player/player` to avoid breaking existing imports, lockfiles and deployments. It is private and `UNLICENSED`; there is no public npm release or authorized open-source license yet.
+The product name is **TesPlayer**. The package ID is `@tesplay/player`. It is private and `UNLICENSED`; there is no public npm release or authorized open-source license yet.
 
 ## Minimum requirements, without the website
 
@@ -65,11 +65,11 @@ import type {
   PlayerEngineServices,
   PlayerEvent,
   PlayerLoadRequest,
-} from '@canvas-stream-player/contracts';
+} from '@tesplay/contracts';
 import {
   createTesPlayerEngine,
   probeMediaCapabilities,
-} from '@canvas-stream-player/player';
+} from '@tesplay/player';
 
 export async function mountTesPlayer(
   canvas: HTMLCanvasElement,
@@ -123,7 +123,7 @@ There is no packaged plug-and-play skin system yet. The reference site's styling
 ## Public UI-facing API
 
 - `createTesPlayerEngine(options)` is the branded factory. `createPlayerEngine` remains an identical compatibility alias. Callers pass `canvas`, optional `audioContext`, optional `policy`, `services`, and measured `capabilities`.
-- `TesPlayerEngine` is the branded class export; `CanvasPlayerEngine` remains the identical constructor. Its optional `dependencies` field is a focused package-test seam; production callers should omit it.
+- `TesPlayerEngine` is the engine class. Its optional `dependencies` field is a focused package-test seam; production callers should omit it.
 - `probeMediaCapabilities`, `probeTrackDecoderCapability`, and `probeTrackDecoderConfig` safely probe actual WebCodecs configurations. Missing or rejecting decoder APIs return unsupported results rather than throwing generic failures.
 - `computeVideoLayout`, clock, HLS, subtitle, and MPEG Layer-II helpers are exported for deterministic policy tests.
 
@@ -159,9 +159,9 @@ MPEG Layer-II fallback validates an aligned, length-correct MPEG frame. The pinn
 Build in the pinned Node image:
 
     npm install --package-lock=false --ignore-scripts
-    npm run build --workspace @canvas-stream-player/contracts
-    npm run build --workspace @canvas-stream-player/player
-    npm run build:harness --workspace @canvas-stream-player/player
+    npm run build --workspace @tesplay/contracts
+    npm run build --workspace @tesplay/player
+    npm run build:harness --workspace @tesplay/player
 
 Automated local browser/playback checks are authorized by the current testing boundary in [REQUEST.md](../../docs/REQUEST.md); real-provider and physical-Tesla acceptance remain user-owned. The browser runner needs a hardened loopback harness, the separate loopback Python fixture server for dynamic live/throttled cases, native disposable-profile Chrome, and an existing Python environment containing `websockets`. Pass the actual fixture origin explicitly; no fixed fixture port is required:
 

@@ -1,6 +1,6 @@
-import { DEFAULT_PLAYER_POLICY } from '@canvas-stream-player/contracts';
+import { DEFAULT_PLAYER_POLICY } from '@tesplay/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CanvasPlayerEngine } from '../src/engine.js';
+import { TesPlayerEngine } from '../src/engine.js';
 import { PacketBuffer } from '../src/packet-buffer.js';
 
 afterEach(() => {
@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const engine = new CanvasPlayerEngine({
+  const engine = new TesPlayerEngine({
     canvas: {
       getContext: () => ({ fillRect: () => undefined }),
     } as unknown as HTMLCanvasElement,

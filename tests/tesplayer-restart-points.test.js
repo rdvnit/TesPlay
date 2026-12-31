@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CanvasPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
+import { TesPlayerEngine } from '../vendor/tesplayer/packages/player/dist/engine.js';
 
 const nal = (...types) => Uint8Array.from(types.flatMap((type) => [0, 0, 0, 1, type, 1]));
 const idr = nal(9, 0x67, 0x68, 6, 0x65), recovery = nal(9, 6, 0x41), delta = nal(9, 0x41);
@@ -11,7 +11,7 @@ const read = async (packets, start, config = { codec: 'avc1.640028' }) => {
     getFirstKeyPacket: async () => keys[0] ?? null,
     async *packets(first) { yield* packets.slice(packets.indexOf(first)); },
   };
-  const engine = new CanvasPlayerEngine({ canvas: { width: 1, height: 1, getContext: () => ({ save() {}, fillRect() {}, restore() {} }) }, capabilities: {}, services: { now: () => 0 }, dependencies: { createPacketSink: () => sink } });
+  const engine = new TesPlayerEngine({ canvas: { width: 1, height: 1, getContext: () => ({ save() {}, fillRect() {}, restore() {} }) }, capabilities: {}, services: { now: () => 0 }, dependencies: { createPacketSink: () => sink } });
   engine.normalizeMediaTimestamp = (_kind, timestamp) => timestamp;
   const out = [];
   for await (const packet of engine.readPackets('video', { getDecoderConfig: async () => config }, start, 0, start, {})) out.push(`${packet.type}@${packet.timestamp}`);

@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
-import { randomToken, httpError, hashToken, constantTimeEqual } from "./security.js";
+import { SESSION_COOKIE, randomToken, httpError, hashToken, constantTimeEqual } from "./security.js";
 import { registerRemoteMediaRoutes } from "./remote-media.js";
 
 const PAIR_LIFETIME = 5 * 60 * 1000;
@@ -108,7 +108,7 @@ export function registerRemoteRoutes(
     req.session.profileId=screen.profile_id;req.session.deviceMode='remote';req.session.remoteRoomId=screen.id;
     res.json({...authStatus(req),roomId:room.id});
   });
-  app.post('/api/remote/disconnect',requireEnabled,full,(req,res)=>{store.disconnectRemote(req);req.session=store.getSession(req.cookies.aperture_session).session;res.json(authStatus(req));});
+  app.post('/api/remote/disconnect',requireEnabled,full,(req,res)=>{store.disconnectRemote(req);req.session=store.getSession(req.cookies[SESSION_COOKIE]).session;res.json(authStatus(req));});
   app.post('/api/remote/pair',requireEnabled,full,pairLimit,(req,res)=>{
     prune();const room=hydrate(store.ensureScreen(req));
     for(const [key,challenge] of codes)if(challenge.roomId===room.id)codes.delete(key);
@@ -144,7 +144,7 @@ export function registerRemoteRoutes(
     const client = {
       res,
       sessionId: req.session.id,
-      sessionToken: req.cookies.aperture_session,
+      sessionToken: req.cookies[SESSION_COOKIE],
     };
     room.clients.add(client);
     res.write(

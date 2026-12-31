@@ -1,4 +1,4 @@
-import type { PlayerError } from '@canvas-stream-player/contracts';
+import type { PlayerError } from '@tesplay/contracts';
 
 const SECRET_NAME =
   /(?:access|auth|bearer|code|cookie|credential|csrf|key|password|secret|session|signature|token)/iu;

@@ -1,4 +1,4 @@
-import type { PlayerSnapshot } from "@canvas-stream-player/contracts";
+import type { PlayerSnapshot } from "@tesplay/contracts";
 import type { MediaItem } from "./types";
 
 export type RemotePlayback = Pick<

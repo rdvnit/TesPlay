@@ -1,4 +1,4 @@
-import type { PlayerSnapshot } from '@canvas-stream-player/contracts';
+import type { PlayerSnapshot } from '@tesplay/contracts';
 
 import { EngineFault } from './errors.js';
 import { computeVideoLayout } from './geometry.js';

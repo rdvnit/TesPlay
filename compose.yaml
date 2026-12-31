@@ -2,11 +2,12 @@ name: tesplay
 
 services:
   app:
+    container_name: tesplay
     build:
       context: .
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e}
-    image: ${APP_IMAGE:-tesplay:local}
+    image: ${APP_IMAGE:-tesplay:latest}
     restart: unless-stopped
     init: true
     environment:
@@ -31,7 +32,7 @@ services:
     ports:
       - "127.0.0.1:${APP_HOST_PORT:-4174}:4174"
     volumes:
-      - aperture-data:/app/data
+      - data:/app/data
       - type: bind
         source: ${MEDIA_DIR:-./media}
         target: /media
@@ -48,6 +49,7 @@ services:
     stop_grace_period: 20s
 
   youtube:
+    container_name: tesplay-youtube
     profiles: [youtube]
     build:
       context: .
@@ -55,7 +57,7 @@ services:
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e}
         YT_DLP_VERSION: ${YT_DLP_VERSION:-2026.12.12}
-    image: ${YOUTUBE_IMAGE:-tesplay-youtube:local}
+    image: ${YOUTUBE_IMAGE:-tesplay:youtube}
     restart: unless-stopped
     init: true
     environment:
@@ -79,6 +81,7 @@ services:
       retries: 3
 
   cloudflared:
+    container_name: tesplay-tunnel
     image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c}
     profiles: [tunnel]
     restart: unless-stopped
@@ -94,6 +97,11 @@ services:
       - no-new-privileges:true
 
 volumes:
-  aperture-data:
-    name: ${DATA_VOLUME_NAME:-aperture-data}
+  data:
+    name: ${DATA_VOLUME_NAME:-tesplay}
   yt-dlp-versions:
+    name: tesplay-youtube
+
+networks:
+  default:
+    name: tesplay
